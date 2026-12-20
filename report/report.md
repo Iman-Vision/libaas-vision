@@ -137,7 +137,30 @@ The system produces a coloured overlay, a crop of each garment, colour swatches 
 per outfit. A Gradio app accepts uploads and webcam input, lets the user choose the approach, and
 blurs faces by default (OpenCV Haar cascade).
 
-### 4.10 Datasets
+### 4.10 Style Studio: from decomposition to use
+
+The garment masks open up three applications. Each one uses classical, explainable computer
+vision on top of the segmentation:
+
+1. **Texture-preserving recolouring** ("show me this kameez in navy"). The garment's pixels are
+   moved in CIE LAB: the mean chroma (a, b) moves to the target colour's, and the lightness moves
+   part of the way. Each pixel keeps its offset from the garment mean, so folds, shading and print
+   survive. The mask edge is feathered with a Gaussian so the new colour blends into the photo.
+2. **Explainable colour harmony.** Each garment's dominant colour is converted to LCh. Low-chroma
+   colours count as neutrals, and every pair of chromatic colours is classified by hue difference
+   (monochrome, analogous, triadic, complementary or clash). The outfit score is the mean pair
+   score. Every score names the rule that produced it ("analogous with the kameez: neighbouring
+   hues blend smoothly"). The same scorer ranks named colours for a missing piece, for example
+   which dupatta colour suits this kameez and shalwar. Explanations of this kind feed our FYP on
+   interpretable outfit recommendation.
+3. **Shop the look (visual search).** A garment crop is matched against about 4,800 catalogue
+   products of the same garment class. The colour signature is a 4×6×6 LAB histogram of the
+   product pixels (the white studio background is ignored), compared by histogram intersection.
+   The shape and texture signature is HOG, or our CNN's pooled features once it is trained,
+   compared by cosine similarity. The final score is a weighted sum of the two (0.6 colour,
+   0.4 shape).
+
+### 4.11 Datasets
 
 | Dataset | Purpose | Size | Conditions |
 |---|---|---|---|
@@ -208,7 +231,23 @@ Still to check for B and C, grouping the bad cases by cause:
 - unusual poses (sitting, side view)
 - dress vs. top-and-skirt confusion
 
-### 5.5 Final choice
+### 5.5 Shop the look: retrieval quality (ablation)
+
+We ran 300 held-out Fashion Product Images queries against a 4,825-product index (k = 5). A hit
+counts as correct when it has the same article type, the same catalogue colour, or both:
+
+| Features | Type P@5 | Colour P@5 | Type and colour P@5 |
+|---|---|---|---|
+| Colour only (LAB histogram) | 0.494 | 0.407 | 0.265 |
+| Shape only (HOG) | 0.795 | 0.185 | 0.161 |
+| **Colour + shape (ours)** | 0.629 | **0.419** | **0.324** |
+
+Each signature captures a different half of "similar": HOG finds the right kind of garment, and
+the LAB histogram finds the right colour. Combining them gives the best match on both together, a
+22% relative gain over the best single feature (0.324 vs 0.265). Replacing HOG with our trained
+CNN's features is expected to raise type precision further (to be measured after training).
+
+### 5.6 Final choice
 
 _Choose the final approach on the accuracy-versus-speed trade-off and justify it._
 

@@ -30,6 +30,7 @@ photo -> pre-process -> segment (A, B or C) -> clean masks -> colours, type, sty
 | Output | `src/output.py`, `src/pipeline.py` | Overlay, crops, JSON; `run_pipeline(image, approach)` |
 | Evaluation | `src/evaluate.py` | IoU per class, mIoU, pixel accuracy, type accuracy/F1, colour agreement, FPS |
 | Demo | `app/app.py` | Gradio app: upload or webcam, approach selector, face blur |
+| Style Studio | `src/recolor.py`, `src/harmony.py`, `src/shop.py` | Texture-preserving recolouring, explainable colour-harmony advice, shop-the-look visual search |
 
 ### Teacher–student training
 
@@ -97,6 +98,13 @@ python -m src.pipeline photo.jpg --approach A      # A classical, B our U-Net, C
 python -m app.app                                  # demo app (add --share on Colab)
 python -m src.evaluate seg --data atr --approach A B
 python -m src.evaluate speed --data atr --approach A B --device cpu
+```
+
+Style Studio (in the app, under the results):
+
+```bash
+python -m src.shop build        # index the catalogue once for shop-the-look search
+python -m src.shop eval         # retrieval precision@5, colour vs shape vs both
 ```
 
 Tests: `python -m pytest -q`

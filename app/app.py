@@ -14,9 +14,13 @@ import html
 import cv2
 import gradio as gr
 
+from src.classes import CLASSES, display_name
 from src.config import load_config
-from src.output import catalogue_entry, legend
+from src.harmony import outfit_harmony, suggest_colours
+from src.output import catalogue_entry, garment_crops, legend
 from src.pipeline import APPROACHES, Models, run_pipeline
+from src.recolor import recolor
+from src import shop
 
 CFG = load_config()
 MODELS = Models(CFG)
@@ -73,8 +77,97 @@ def swatches_html(record):
     return f'<p><b>Outfit style:</b> {html.escape(style)}</p>' + "".join(rows)
 
 
+def main_colours(record):
+    """{garment label: main colour name} from an outfit record."""
+    return {g.get("label", g["garment"]): g["colours"][0]["name"]
+            for g in record["garments"] if g.get("colours")}
+
+
+def harmony_html(record):
+    """Explainable colour-harmony score, plus colour suggestions for a missing or weak piece."""
+    colours = main_colours(record)
+    res = outfit_harmony(colours)
+    if res["score"] is None:
+        return "<p>Colour harmony needs at least two garments.</p>"
+    rows = "".join(
+        f"<li>{html.escape(p['a'])} + {html.escape(p['b'])}: <b>{p['rule']}</b> "
+        f"({p['score']}) &ndash; {html.escape(p['why'])}</li>" for p in res["pairs"])
+    present = {g["garment"] for g in record["garments"]}
+    style = record.get("style")
+    target_key = "dupatta" if "dupatta" not in present and "dress" not in present else None
+    if target_key:
+        target = display_name("dupatta", style)
+        others = colours
+    else:   # suggest a replacement for the piece in the weakest pair
+        worst = min(res["pairs"], key=lambda p: p["score"])
+        target = worst["b"]
+        others = {k: v for k, v in colours.items() if k != target}
+    sugg = suggest_colours({**others, target: None}, target, top=5)
+    chips = "".join(
+        f'<span title="{html.escape(why)}" style="display:inline-flex;align-items:center;'
+        f'margin:2px 10px 2px 0"><span style="width:20px;height:20px;border-radius:4px;'
+        f'border:1px solid #888;background:#%02x%02x%02x;margin-right:5px"></span>'
+        f'{html.escape(name)} ({score})</span>' % shop_rgb(name)
+        for name, score, why in sugg)
+    reason = html.escape(sugg[0][2]) if sugg else ""
+    return (f"<p><b>Colour harmony: {res['score']}/100</b> &ndash; {html.escape(res['verdict'])}</p>"
+            f"<ul style='margin:4px 0 8px 18px'>{rows}</ul>"
+            f"<p><b>Suggested {html.escape(target)} colours</b> (hover for why):</p>{chips}"
+            f"<p style='color:#666;font-size:0.9em'>Top pick: {reason}</p>")
+
+
+def shop_rgb(name):
+    from src.harmony import colour_rgb
+    return colour_rgb(name)
+
+
+_SHOP = {}
+
+
+def shop_index():
+    """Load the product index once (built by `python -m src.shop build`)."""
+    if "index" not in _SHOP:
+        path = shop.default_index_path(CFG)
+        if not path.exists():
+            raise gr.Error("Product index not found: run `python -m src.shop build` first.")
+        _SHOP["index"] = shop.load_index(path)
+        cnn = MODELS.cnn if _SHOP["index"]["encoder"] == "cnn" else None
+        _SHOP["encoder"] = shop.ShapeEncoder(cnn)
+    return _SHOP["index"], _SHOP["encoder"]
+
+
+def garment_choices(record):
+    return [(g.get("label", g["garment"]), g["garment"]) for g in record["garments"]]
+
+
+def studio_recolor(state, garment, colour, strength):
+    """Recolour one garment of the last decomposed photo, keeping its texture."""
+    if not state:
+        raise gr.Error("Decompose a photo first.")
+    if not garment:
+        raise gr.Error("Choose a garment.")
+    mask = state["index"] == CLASSES.index(garment)
+    out = recolor(state["image"], mask, colour, lightness=strength)
+    return to_rgb(out)
+
+
+def studio_shop(state, garment):
+    """Similar catalogue products for one garment of the last photo."""
+    if not state:
+        raise gr.Error("Decompose a photo first.")
+    if not garment:
+        raise gr.Error("Choose a garment.")
+    crops = garment_crops(state["image"], state["index"], CLASSES)
+    if garment not in crops:
+        raise gr.Error("That garment was not found in the photo.")
+    index, encoder = shop_index()
+    results = shop.search(index, crops[garment][0], encoder, garment=garment, k=8)
+    return [(to_rgb(cv2.imread(r[3])), f"{r[5]} ({r[0]:.2f})") for r in results]
+
+
 def process(image_rgb, approach, blur=True, show_gradcam=False):
-    """Gradio callback. Returns overlay, crops, Grad-CAM heatmaps, swatches, JSON."""
+    """Gradio callback. Returns overlay, crops, Grad-CAM heatmaps, swatches, catalogue entry,
+    JSON, colour-harmony HTML, the studio state and the studio garment choices."""
     if image_rgb is None:
         raise gr.Error("Upload a photo or take one with the webcam first.")
     image = to_bgr(image_rgb)
@@ -87,8 +180,13 @@ def process(image_rgb, approach, blur=True, show_gradcam=False):
     labels = {g["garment"]: g.get("label", g["garment"]) for g in result["record"]["garments"]}
     crops = [(to_rgb(c), labels.get(g, g)) for g, c in result["crops"].items()]
     heatmaps = [(to_rgb(h), labels.get(g, g)) for g, h in result["heatmaps"].items()]
-    return (to_rgb(result["overlay"]), crops, heatmaps, swatches_html(result["record"]),
-            catalogue_entry(result["record"]), result["record"])
+    record = result["record"]
+    state = {"image": result["image"], "index": result["index"]}
+    choices = garment_choices(record)
+    return (to_rgb(result["overlay"]), crops, heatmaps, swatches_html(record),
+            catalogue_entry(record), record, harmony_html(record), state,
+            gr.update(choices=choices, value=choices[0][1] if choices else None),
+            gr.update(choices=choices, value=choices[0][1] if choices else None))
 
 
 def build_ui():
@@ -113,9 +211,33 @@ def build_ui():
         with gr.Row():
             crops = gr.Gallery(label="Garment crops", columns=4, height=260)
             heatmaps = gr.Gallery(label="Grad-CAM", columns=4, height=260)
+        state = gr.State(None)
+        gr.Markdown("## Style Studio\nWhat a shop or a shopper can do once the outfit is decomposed.")
+        with gr.Row():
+            with gr.Column():
+                gr.Markdown("### Colour harmony")
+                harmony = gr.HTML()
+            with gr.Column():
+                gr.Markdown("### Try another colour (texture kept)")
+                rc_garment = gr.Dropdown(label="Garment", choices=[])
+                with gr.Row():
+                    rc_colour = gr.ColorPicker(value="#1f3a93", label="New colour")
+                    rc_strength = gr.Slider(0, 1, value=0.7, step=0.05,
+                                            label="Match brightness of new colour")
+                rc_button = gr.Button("Recolour")
+                rc_out = gr.Image(type="numpy", label="Recoloured", format="png")
+        gr.Markdown("### Shop the look: similar catalogue products")
+        with gr.Row():
+            sh_garment = gr.Dropdown(label="Garment", choices=[], scale=1)
+            sh_button = gr.Button("Find similar", scale=1)
+        sh_out = gr.Gallery(label="Similar products", columns=8, height=220)
         record = gr.JSON(label="Outfit record (JSON)")
         run.click(process, inputs=[image, approach, blur, gradcam],
-                  outputs=[overlay, crops, heatmaps, swatches, catalogue, record])
+                  outputs=[overlay, crops, heatmaps, swatches, catalogue, record, harmony,
+                           state, rc_garment, sh_garment])
+        rc_button.click(studio_recolor, inputs=[state, rc_garment, rc_colour, rc_strength],
+                        outputs=rc_out)
+        sh_button.click(studio_shop, inputs=[state, sh_garment], outputs=sh_out)
     return demo
 
 
