@@ -33,3 +33,17 @@ def test_enhance_shape_and_dtype():
     img = np.full((1000, 500, 3), 128, np.uint8)
     out, scale = enhance(img)
     assert out.dtype == np.uint8 and max(out.shape[:2]) == 768
+
+
+def test_expand_box_clipped_to_image():
+    from src.preprocess import expand_box
+    assert expand_box((10, 10, 110, 210), (220, 120)) == (2, 0, 118, 220)
+
+
+def test_no_person_falls_back_to_full_image():
+    from src.preprocess import crop_person, preprocess
+    blank = np.full((400, 200, 3), 230, np.uint8)
+    crop, box, detected = crop_person(blank)
+    assert not detected and box == (0, 0, 200, 400) and crop.shape == blank.shape
+    out = preprocess(blank)
+    assert set(out) == {"image", "full", "box", "detected", "scale"}
