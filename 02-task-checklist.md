@@ -56,7 +56,7 @@ Tick a box by changing `[ ]` to `[x]`.
 - [x] 19. `src/export_masks.py`: convert exports to PNG index masks → `feat(data): export masks to PNG index format`
 
 **Branch `data/splits`**
-- [ ] 20. `src/make_splits.py`: 70/15/15, no brand in both train and test → `feat(data): add brand-aware split script`
+- [x] 20. `src/make_splits.py`: 70/15/15, no brand in both train and test → `feat(data): add brand-aware split script`
 - [ ] 21. Commit `data/splits/train.txt`, `val.txt`, `test.txt` → `data: add train/val/test splits`
 - [ ] 22. Download Fashion Product Images (small) to Drive, add steps to `data/README.md` → `docs(data): add Fashion Product Images setup`
 - [ ] 23. Dataset table (source, size, conditions) in `report/dataset.md` → `docs(report): add dataset description`
