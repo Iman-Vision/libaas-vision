@@ -1,7 +1,9 @@
-"""Approach B: U-Net written and trained from scratch (random initial weights).
+"""Approach B, the student: our own U-Net, trained from scratch (random initial weights).
 
-No pretrained backbone: every weight is learned from our own labelled outfit photos.
-The model is small (base width 32) because the dataset has only a few hundred images.
+No pretrained backbone: every weight is learned from our outfit photos. Training labels
+come from the VLM teacher (src/label_assist.py, Qwen3-VL + SAM), replaced by a
+hand-corrected mask wherever one exists. The student is small (base width 32) so it runs
+fast on a laptop CPU, which the teacher cannot.
 
 Reference: Ronneberger et al., U-Net (MICCAI 2015).
 """
@@ -173,12 +175,26 @@ def augment(image, mask, rng):
 
 
 class OutfitDataset(Dataset):
-    """Outfit photos + PNG index masks listed in a split file (one filename per line)."""
+    """Outfit photos + PNG index masks listed in a split file (one filename per line).
+
+    mask_dir may be one folder or a list of folders, searched in order: e.g.
+    [hand-corrected masks, teacher masks] uses a hand mask where it exists and the VLM
+    teacher's mask otherwise.
+    """
 
     def __init__(self, split_file, image_dir, mask_dir, train=False, size=INPUT_SIZE):
         names = Path(split_file).read_text(encoding="utf-8").split()
-        self.image_dir, self.mask_dir = Path(image_dir), Path(mask_dir)
-        self.items = [n for n in names if (self.mask_dir / f"{Path(n).stem}.png").exists()]
+        self.image_dir = Path(image_dir)
+        dirs = [mask_dir] if isinstance(mask_dir, (str, Path)) else list(mask_dir)
+        self.mask_dirs = [Path(d) for d in dirs]
+        self.items, self.mask_paths = [], {}
+        for n in names:
+            for d in self.mask_dirs:
+                path = d / f"{Path(n).stem}.png"
+                if path.exists():
+                    self.items.append(n)
+                    self.mask_paths[n] = path
+                    break
         missing = len(names) - len(self.items)
         if missing:
             print(f"OutfitDataset: {missing} images in {Path(split_file).name} have no mask, skipped")
@@ -191,7 +207,7 @@ class OutfitDataset(Dataset):
     def _load(self, name):
         if name not in self.cache:
             img = cv2.imread(str(self.image_dir / name))
-            mask = cv2.imread(str(self.mask_dir / f"{Path(name).stem}.png"), cv2.IMREAD_GRAYSCALE)
+            mask = cv2.imread(str(self.mask_paths[name]), cv2.IMREAD_GRAYSCALE)
             if img is None or mask is None:
                 raise FileNotFoundError(name)
             if mask.shape != img.shape[:2]:

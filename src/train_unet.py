@@ -1,7 +1,12 @@
-"""Train the U-Net (approach B) from random weights on our labelled outfit photos.
+"""Train the student U-Net (approach B) from random weights.
 
-Usage (Colab, T4):
+Training/validation labels: a hand-corrected mask where one exists, otherwise the VLM
+teacher's mask (Qwen3-VL + SAM, from src.label_assist). The test set is never used here;
+it is scored against hand-checked masks only (src.evaluate).
+
+Usage (Colab T4, or a laptop CPU with configs/local.yaml):
     python -m src.train_unet --epochs 150 --batch 8
+    python -m src.train_unet --hand-only        # ignore teacher masks
 The best checkpoint (by validation mIoU) goes to the weights path in the config
 (Drive, never git); the per-epoch history goes to results/unet_history.csv.
 """
@@ -121,10 +126,13 @@ def main():
     parser.add_argument("--base", type=int, default=32, help="U-Net base width")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--out", default=cfg["models"]["unet_weights"])
+    parser.add_argument("--hand-only", action="store_true",
+                        help="train only on hand-corrected masks, not teacher labels")
     args = parser.parse_args()
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
-    images, masks = cfg["paths"]["raw_images"], cfg["paths"]["masks"]
+    images = cfg["paths"]["raw_images"]
+    masks = [cfg["paths"]["masks"]] + ([] if args.hand_only else [cfg["paths"]["teacher_masks"]])
     train_ds = OutfitDataset(splits / "train.txt", images, masks, train=True)
     val_ds = OutfitDataset(splits / "val.txt", images, masks, train=False)
     print(f"train {len(train_ds)} images, val {len(val_ds)} images")

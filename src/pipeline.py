@@ -1,7 +1,12 @@
 """End-to-end pipeline: run_pipeline(image, approach) -> masks, crops, JSON, overlay.
 
-Stages: pre-processing -> segmentation (A classical / B U-Net from scratch) ->
-post-processing -> attributes (colours, type, pattern, optional Grad-CAM) -> output.
+Stages: pre-processing -> segmentation -> post-processing -> attributes (colours, type,
+pattern, optional Grad-CAM) -> output.
+
+Segmentation approaches (the project trains B, our own model, from the labels of C):
+  A  classical baseline: GrabCut + edges + LAB k-means, no learning
+  B  student (ours): U-Net trained from scratch on teacher labels
+  C  teacher: Qwen3-VL + SAM, pretrained and zero-shot (needs a GPU)
 """
 
 import time
@@ -13,8 +18,9 @@ from src import attributes, output, postprocess, preprocess, seg_classical
 from src.config import load_config
 
 APPROACHES = {
-    "A": "classical (GrabCut + edges + LAB k-means)",
-    "B": "U-Net trained from scratch",
+    "A": "classical baseline",
+    "B": "our U-Net (student, trained from scratch)",
+    "C": "VLM teacher (Qwen3-VL + SAM, GPU only)",
 }
 
 
@@ -26,7 +32,7 @@ class Models:
     def __init__(self, cfg=None, device=None):
         self.cfg = cfg or load_config()
         self.device = device
-        self._unet = self._cnn = None
+        self._unet = self._cnn = self._teacher = None
 
     def _device(self):
         if self.device is None:
@@ -47,6 +53,14 @@ class Models:
         return self._unet
 
     @property
+    def teacher(self):
+        if self._teacher is None:
+            from src.seg_vlm_sam import Teacher
+            m = self.cfg["models"]
+            self._teacher = Teacher(m["vlm"], m["sam_checkpoint"], m["sam_type"], self.device)
+        return self._teacher
+
+    @property
     def cnn(self):
         if self._cnn is None:
             path = Path(self.cfg["models"]["classifier_weights"])
@@ -64,6 +78,10 @@ def segment(pre, approach, models, classes):
     if approach == "B":
         from src.seg_unet import segment as unet_segment
         return unet_segment(pre["full"], models.unet, enhance=False)
+    if approach == "C":
+        from src.seg_vlm_sam import segment as teacher_segment
+        # the teacher sees the unfiltered image, as when it labels the training photos
+        return teacher_segment(pre["original"], models.teacher, classes)[0]
     raise ValueError(f"Unknown approach {approach!r}; choose from {sorted(APPROACHES)}")
 
 
@@ -89,6 +107,7 @@ def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with
     resized = cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA) \
         if image.shape[:2] != (h, w) else image
 
+    pre["original"] = resized
     index = segment(pre, approach, models, classes)
     post = cfg.get("postprocess", {})
     index = postprocess.postprocess(index, classes, min_area=post.get("min_blob_area", 500),

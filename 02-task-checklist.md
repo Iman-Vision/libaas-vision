@@ -51,8 +51,8 @@ Tick a box by changing `[ ]` to `[x]`.
 **Branch `data/labelling`**
 - [x] 15. `src/label_assist.py`: Qwen3-VL boxes + SAM masks, exported for CVAT/Roboflow → `feat(data): add VLM+SAM pre-labelling script`
 - [ ] 16. Run the 20-photo pilot, save notes in `results/pilot_vlm_sam.md` → `exp(data): pilot VLM+SAM on 20 photos`
-- [ ] 17. Pre-label all photos, correct every mask by hand (masks go to Drive)
-- [ ] 18. Hand-check every test-set mask a second time
+- [ ] 17. Label all photos with the teacher on Colab (`python -m src.label_assist`); fix only obvious mistakes in training masks
+- [ ] 18. Correct every test-set mask by hand (at least ~40) into `data/masks` on Drive
 - [x] 19. `src/export_masks.py`: convert exports to PNG index masks → `feat(data): export masks to PNG index format`
 
 **Branch `data/splits`**
@@ -61,7 +61,7 @@ Tick a box by changing `[ ]` to `[x]`.
 - [ ] 22. Download Fashion Product Images (small) to Drive, add steps to `data/README.md` → `docs(data): add Fashion Product Images setup`
 - [ ] 23. Dataset table (source, size, conditions) in `report/dataset.md` → `docs(report): add dataset description`
 
-**Gate 1:** at least ~100 labelled photos, splits merged. Tag **`v0.2-dataset`**.
+**Gate 1:** at least ~100 teacher-labelled photos and ~30+ hand-checked test masks, splits merged. Tag **`v0.2-dataset`**.
 If not reached, open `feat/fallback` and switch to the single-garment fallback now.
 
 ## Phase 2: Pipeline and approaches
@@ -75,7 +75,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 27. Canny + body-proportion upper/lower split → `feat(seg): split upper and lower body with edges and proportions`
 - [x] 28. LAB k-means to separate the dupatta, morphological open/close → `feat(seg): separate dupatta with LAB k-means`
 
-**Branch `feat/seg-unet`** (Approach B, built and trained from scratch)
+**Branch `feat/seg-unet`** (Approach B: our student, built and trained from scratch)
 - [x] 29. `src/seg_unet.py`: own U-Net + dataset loader with augmentation → `feat(seg): add U-Net model and data loader`
 - [ ] 30. Train from random weights (CE + Dice), weights to Drive; add `segment()` inference → `feat(seg): train U-Net from scratch` _(code in `src/train_unet.py` done; tick after the first real training run on Colab, committing `results/unet_history.csv`)_
 
@@ -94,11 +94,11 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 38. `src/pipeline.py` with `run_pipeline(image, approach)` → `feat(pipeline): wire all stages into run_pipeline`
 - [x] 39. Smoke test on 5 images for A and B in `tests/test_pipeline.py` → `test(pipeline): add smoke test for approaches A and B`
 
-**Gate 2:** both approaches run end-to-end on `main`. Tag **`v0.3-pipeline`**. Only then start Approach C.
+**Branch `feat/teacher-student`** (Approach C: the VLM teacher; student trains on its labels)
+- [x] 40. `src/seg_vlm_sam.py`: Qwen3-VL + SAM teacher, added as approach C in `run_pipeline` → `feat(seg): add Qwen3-VL + SAM teacher as approach C`
+- [x] 41. Train the student on teacher labels (hand masks win where they exist) → `feat(seg): train the U-Net student on teacher labels`
 
-**Branch `feat/seg-vlm-sam`** (optional, Approach C: pretrained reference)
-- [ ] 40. `src/seg_vlm_sam.py`: Qwen3-VL boxes + SAM masks, reusing `label_assist.py` → `feat(seg): add Qwen3-VL + SAM reference approach`
-- [ ] 41. Add VLM + SAM as approach C in `run_pipeline` → `feat(pipeline): add VLM + SAM as approach C`
+**Gate 2:** all approaches run end-to-end on `main` and the student is trained. Tag **`v0.3-pipeline`**.
 
 ## Phase 3: Evaluation and demo
 

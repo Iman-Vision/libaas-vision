@@ -89,3 +89,18 @@ def test_training_learns_toy_data_and_segment_works(tmp_path):
     pred = su.segment(img, model, size=(96, 64))
     assert pred.shape == (96, 64) and pred.dtype == np.uint8
     assert pred[30, 32] == 1 and pred[70, 32] == 2
+
+
+def test_dataset_prefers_hand_mask_over_teacher(tmp_path):
+    for d in ("img", "hand", "teacher"):
+        (tmp_path / d).mkdir()
+    for name in ("a", "b", "c"):
+        cv2.imwrite(str(tmp_path / "img" / f"{name}.jpg"), np.full((64, 48, 3), 90, np.uint8))
+    cv2.imwrite(str(tmp_path / "hand" / "a.png"), np.full((64, 48), 2, np.uint8))
+    cv2.imwrite(str(tmp_path / "teacher" / "a.png"), np.full((64, 48), 1, np.uint8))
+    cv2.imwrite(str(tmp_path / "teacher" / "b.png"), np.full((64, 48), 1, np.uint8))
+    (tmp_path / "s.txt").write_text("a.jpg\nb.jpg\nc.jpg\n")
+    ds = su.OutfitDataset(tmp_path / "s.txt", tmp_path / "img",
+                          [tmp_path / "hand", tmp_path / "teacher"], size=(64, 48))
+    assert ds.items == ["a.jpg", "b.jpg"]                  # c has no mask at all
+    assert int(ds[0][1].max()) == 2 and int(ds[1][1].max()) == 1
