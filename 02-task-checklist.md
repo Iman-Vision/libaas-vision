@@ -104,7 +104,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 
 **Branch `feat/evaluate`**
 - [x] 42. IoU per class, mIoU, pixel accuracy → `feat(eval): add segmentation metrics`
-- [ ] 43. Type accuracy, macro-F1, colour agreement → `feat(eval): add attribute metrics`
+- [x] 43. Type accuracy, macro-F1, colour agreement → `feat(eval): add attribute metrics`
 - [ ] 44. Timing: seconds per image and FPS → `feat(eval): add speed benchmark`
 
 **Branch `exp/results`**

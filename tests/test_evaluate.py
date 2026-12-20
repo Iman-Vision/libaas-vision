@@ -46,3 +46,33 @@ def test_evaluate_segmentation_on_files(tmp_path):
                                            tmp_path / "mask", Models(cfg), cfg)
     assert len(rows_out) == 1
     assert m["pixel_accuracy"] > 0.9 and m["iou"]["shalwar"] > 0.7
+
+
+def test_label_metrics():
+    m = ev.label_metrics(["kurta", "kurta", "shirt", None], ["kurta", "shirt", "shirt", "kurta"])
+    assert m["n"] == 3 and m["accuracy"] == pytest.approx(2 / 3)
+    # kurta: tp1 fp0 fn1 -> 2/3 ; shirt: tp1 fp1 fn0 -> 2/3
+    assert m["macro_f1"] == pytest.approx(2 / 3)
+    assert ev.label_metrics([None], ["x"])["n"] == 0
+    assert ev.label_metrics(["kurta"], [None])["accuracy"] == 0
+
+
+def test_colour_agreement():
+    c = ev.colour_agreement(["Maroon", "white", ""], [["Maroon", "Gold"], ["Cream", "White"], ["Red"]])
+    assert c == {"top1": 0.5, "topk": 1.0, "n": 2}
+
+
+def test_evaluate_attributes_colour_only(tmp_path):
+    import cv2
+    from src.config import load_config
+    from src.pipeline import Models
+    from tests.test_seg_classical import synthetic_outfit
+    cv2.imwrite(str(tmp_path / "o.png"), synthetic_outfit(with_dupatta=False))
+    labels = {"o.png": {"kameez": {"type": "kurta", "pattern": "solid", "colour": "red"},
+                        "shalwar": {"type": None, "pattern": None, "colour": "white"}}}
+    cfg = load_config()
+    rows = ev.evaluate_attributes("A", labels, tmp_path, Models(cfg), cfg)
+    colour = [r for r in rows if r["task"] == "colour"][0]
+    assert colour["accuracy"] == 1.0 and colour["n"] == 2
+    typ = [r for r in rows if r["task"] == "type"][0]
+    assert typ["n"] == 1 and typ["accuracy"] == 0      # no classifier weights: counted wrong

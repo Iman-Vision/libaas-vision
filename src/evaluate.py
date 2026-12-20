@@ -1,10 +1,17 @@
-"""Evaluation: segmentation metrics on the held-out test split.
+"""Evaluation on the held-out test split.
 
-Per-class IoU, mIoU and pixel accuracy, accumulated over all test images through one
-confusion matrix (so large and small images count by their pixels).
+* seg:  per-class IoU, mIoU and pixel accuracy, accumulated over all test images through
+        one confusion matrix (so images count by their pixels).
+* attr: garment type and pattern accuracy and macro-F1 against hand labels, for our CNN
+        and (optionally) Qwen3-VL zero-shot tags; colour agreement with hand labels.
+
+Hand labels for attributes: data/attribute_labels.csv with columns
+    filename, garment, type, pattern, colour
+(one row per visible garment; colour is the main colour name from src.attributes).
 
 Usage:
-    python -m src.evaluate seg --approach A B          # writes results/segmentation.csv
+    python -m src.evaluate seg  --approach A B     # results/segmentation.csv
+    python -m src.evaluate attr --approach A --vlm # results/attributes.csv
 """
 
 import argparse
@@ -95,6 +102,108 @@ def _fmt(v):
     return "" if v is None else round(v, 4)
 
 
+# ---------------------------------------------------------------------------
+# Attribute metrics
+# ---------------------------------------------------------------------------
+
+def label_metrics(y_true, y_pred):
+    """Accuracy and macro-F1 for string labels. Pairs with no true label are skipped;
+    a missing prediction (None) counts as wrong."""
+    pairs = [(t, p) for t, p in zip(y_true, y_pred) if t]
+    if not pairs:
+        return {"accuracy": None, "macro_f1": None, "n": 0}
+    labels = sorted({t for t, _ in pairs})
+    f1s = []
+    for c in labels:
+        tp = sum(1 for t, p in pairs if t == c and p == c)
+        fp = sum(1 for t, p in pairs if t != c and p == c)
+        fn = sum(1 for t, p in pairs if t == c and p != c)
+        f1s.append(2 * tp / max(2 * tp + fp + fn, 1))
+    return {"accuracy": sum(t == p for t, p in pairs) / len(pairs),
+            "macro_f1": float(np.mean(f1s)), "n": len(pairs)}
+
+
+def colour_agreement(true_names, predicted_lists):
+    """Share of garments whose hand colour is the predicted main colour (top-1) or any
+    of the predicted dominant colours (top-k)."""
+    pairs = [(t.strip().lower(), [p.lower() for p in preds])
+             for t, preds in zip(true_names, predicted_lists) if t]
+    if not pairs:
+        return {"top1": None, "topk": None, "n": 0}
+    return {"top1": sum(bool(p) and p[0] == t for t, p in pairs) / len(pairs),
+            "topk": sum(t in p for t, p in pairs) / len(pairs), "n": len(pairs)}
+
+
+def read_attribute_labels(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    labels = {}
+    for r in rows:
+        labels.setdefault(r["filename"], {})[r["garment"].strip().lower()] = {
+            k: (r.get(k) or "").strip().lower() or None for k in ("type", "pattern", "colour")}
+    return labels
+
+
+def evaluate_attributes(approach, labels, image_dir, models, cfg, boxer=None):
+    """Collect predictions for every hand-labelled garment. Returns metric rows."""
+    from src.pipeline import run_pipeline
+    true = {"type": [], "pattern": [], "colour": []}
+    cnn = {"type": [], "pattern": []}
+    vlm = {"type": [], "pattern": []}
+    colours = []
+    for name, garments in labels.items():
+        img = cv2.imread(str(Path(image_dir) / name))
+        if img is None:
+            print(f"skip {name}: image missing")
+            continue
+        res = run_pipeline(img, approach, models=models, cfg=cfg, image_id=name)
+        found = {g["garment"]: g for g in res["record"]["garments"]}
+        for garment, hand in garments.items():
+            pred = found.get(garment, {})
+            for k in true:
+                true[k].append(hand[k])
+            cnn["type"].append(pred.get("type"))
+            cnn["pattern"].append(pred.get("pattern"))
+            colours.append([c["name"] for c in pred.get("colours", [])])
+            if boxer is not None:
+                from src.attributes import vlm_tags
+                tags = vlm_tags(boxer, res["crops"][garment], garment) \
+                    if garment in res["crops"] else {"type": None, "pattern": None}
+                vlm["type"].append(tags["type"])
+                vlm["pattern"].append(tags["pattern"])
+
+    rows = []
+    sources = [("GarmentCNN (scratch)", cnn)] + ([("Qwen3-VL zero-shot", vlm)] if boxer else [])
+    for model_name, preds in sources:
+        for task in ("type", "pattern"):
+            rows.append({"approach": approach, "model": model_name, "task": task,
+                         **label_metrics(true[task], preds[task])})
+    c = colour_agreement(true["colour"], colours)
+    rows.append({"approach": approach, "model": "LAB k-means", "task": "colour",
+                 "accuracy": c["top1"], "colour_topk": c["topk"], "n": c["n"]})
+    return rows
+
+
+def cmd_attr(args, cfg):
+    from src.pipeline import Models
+    labels = read_attribute_labels(REPO_ROOT / args.labels)
+    split = set((REPO_ROOT / cfg["paths"]["splits"] / f"{args.split}.txt").read_text().split())
+    labels = {k: v for k, v in labels.items() if k in split}
+    models = Models(cfg)
+    if models.cnn is None:
+        print("Warning: classifier weights missing, type/pattern predictions will be empty")
+    boxer = None
+    if args.vlm:
+        from src.label_assist import GarmentBoxer
+        boxer = GarmentBoxer(cfg["models"]["vlm"])
+    rows = []
+    for approach in args.approach:
+        rows += evaluate_attributes(approach, labels, cfg["paths"]["raw_images"], models, cfg, boxer)
+    for r in rows:
+        print(r)
+    write_csv(REPO_ROOT / "results" / "attributes.csv", rows)
+
+
 def cmd_seg(args, cfg):
     from src.pipeline import Models
     names = (REPO_ROOT / cfg["paths"]["splits"] / f"{args.split}.txt").read_text().split()
@@ -120,8 +229,13 @@ def main():
     p = sub.add_parser("seg", help="segmentation metrics")
     p.add_argument("--approach", nargs="+", default=["A", "B"])
     p.add_argument("--split", default="test")
+    p = sub.add_parser("attr", help="attribute metrics against hand labels")
+    p.add_argument("--approach", nargs="+", default=["A"])
+    p.add_argument("--split", default="test")
+    p.add_argument("--labels", default="data/attribute_labels.csv")
+    p.add_argument("--vlm", action="store_true", help="also score Qwen3-VL zero-shot tags")
     args = parser.parse_args()
-    {"seg": cmd_seg}[args.cmd](args, cfg)
+    {"seg": cmd_seg, "attr": cmd_attr}[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":
