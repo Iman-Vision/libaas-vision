@@ -76,3 +76,11 @@ def test_cnn_and_svm_learn_toy_data(tmp_path):
     clf = gc.train_svm(items, 1)
     feats = np.array([gc.classical_features(cv2.imread(i[0])) for i in items])
     assert (clf.predict(feats) == np.array([i[1] for i in items])).mean() > 0.9
+
+
+def test_cap_per_type():
+    from src.train_classifier import cap_per_type
+    items = [("a", 0, -1)] * 10 + [("b", 1, -1)] * 3
+    out = cap_per_type(items, 4)
+    assert sum(i[1] == 0 for i in out) == 4 and sum(i[1] == 1 for i in out) == 3
+    assert cap_per_type(items, 0) == items

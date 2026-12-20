@@ -60,3 +60,13 @@ def test_coco_writer(tmp_path):
     assert [c["name"] for c in data["categories"]] == CLASSES[1:]
     ann = data["annotations"][0]
     assert ann["category_id"] == 2 and ann["bbox"] == [15.0, 10.0, 20.0, 30.0]
+
+
+def test_local_config_overrides_defaults(tmp_path):
+    local = tmp_path / "local.yaml"
+    local.write_text("paths:\n  drive_root: D:/data\n")
+    cfg = load_config(local=local)
+    assert cfg["paths"]["drive_root"] == "D:/data"
+    assert cfg["paths"]["raw_images"] == "D:/data/data/raw"        # placeholders follow
+    assert cfg["classes"][0] == "background"                         # untouched keys kept
+    assert load_config(local=tmp_path / "missing.yaml")["paths"]["drive_root"].startswith("/content")

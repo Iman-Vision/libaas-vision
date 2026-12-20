@@ -1,0 +1,4 @@
+# Copy to configs/local.yaml (ignored by git) to run outside Colab, e.g. in VS Code.
+# Only the keys you list here override configs/default.yaml.
+paths:
+  drive_root: D:/Imaan/Projects/libaas-vision-data

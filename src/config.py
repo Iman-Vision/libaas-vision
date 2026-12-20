@@ -31,7 +31,23 @@ def _resolve(node, root, depth=0):
     return node
 
 
-def load_config(path=DEFAULT_CONFIG):
+LOCAL_CONFIG = REPO_ROOT / "configs" / "local.yaml"
+
+
+def _merge(base, override):
+    """Recursively merge `override` into `base` (dicts only; other values replace)."""
+    out = dict(base)
+    for k, v in (override or {}).items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_config(path=DEFAULT_CONFIG, local=LOCAL_CONFIG):
+    """Load the config. If configs/local.yaml exists (not in git), its values override
+    the defaults, e.g. to point paths at a local folder instead of Google Drive."""
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    if local and Path(local).exists():
+        with open(local, encoding="utf-8") as f:
+            cfg = _merge(cfg, yaml.safe_load(f))
     return _resolve(cfg, cfg)
