@@ -92,7 +92,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 **Branch `feat/output`**
 - [x] 37. Coloured overlay, per-piece crops, JSON record per outfit → `feat(output): add overlay, crops and JSON record`
 - [x] 38. `src/pipeline.py` with `run_pipeline(image, approach)` → `feat(pipeline): wire all stages into run_pipeline`
-- [ ] 39. Smoke test on 5 images for A and B in `tests/test_pipeline.py` → `test(pipeline): add smoke test for approaches A and B`
+- [x] 39. Smoke test on 5 images for A and B in `tests/test_pipeline.py` → `test(pipeline): add smoke test for approaches A and B`
 
 **Gate 2:** both approaches run end-to-end on `main`. Tag **`v0.3-pipeline`**. Only then start Approach C.
 
