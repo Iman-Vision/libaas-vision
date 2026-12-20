@@ -16,7 +16,11 @@ def test_ui_builds():
 
 
 def test_process_returns_all_outputs():
-    overlay, crops, heatmaps, swatches, catalogue, record = app.process(rgb_outfit(), "A", blur=True)
+    (overlay, crops, heatmaps, swatches, catalogue, record, harmony, state,
+     _, _) = app.process(rgb_outfit(), "A", blur=True)
+    assert "Colour harmony" in harmony
+    recoloured = app.studio_recolor(state, record["garments"][0]["garment"], "#1f3a93", 0.7)
+    assert recoloured.shape == overlay.shape
     assert "piece" in catalogue and "Colours:" in catalogue
     assert overlay.shape == rgb_outfit().shape and overlay.dtype == np.uint8
     names = {name for _, name in crops}
