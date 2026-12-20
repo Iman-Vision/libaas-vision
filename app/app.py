@@ -18,13 +18,26 @@ from src.classes import CLASSES, display_name
 from src.config import load_config
 from src.harmony import outfit_harmony, suggest_colours
 from src.output import catalogue_entry, garment_crops, legend
-from src.pipeline import APPROACHES, Models, run_pipeline
+from src.pipeline import Models, run_pipeline
 from src.recolor import recolor
 from src import shop
 
 CFG = load_config()
 MODELS = Models(CFG)
-APPROACH_CHOICES = [(f"{k}: {v}", k) for k, v in APPROACHES.items()]
+
+
+def model_code():
+    """Our U-Net (code "B") once its weights exist. Until then the demo falls back to the
+    classical pipeline (code "A") so it still runs, and says so."""
+    from pathlib import Path
+    return "B" if Path(CFG["models"]["unet_weights"]).exists() else "A"
+
+
+def model_note():
+    if model_code() == "B":
+        return "Model: our U-Net, trained from scratch."
+    return ("Our U-Net weights are not on this machine yet, so the classical fallback is "
+            "running. Put `unet_scratch.pt` in the weights folder to use our model.")
 
 
 def to_bgr(image_rgb):
@@ -165,7 +178,7 @@ def studio_shop(state, garment):
     return [(to_rgb(cv2.imread(r[3])), f"{r[5]} ({r[0]:.2f})") for r in results]
 
 
-def process(image_rgb, approach, blur=True, show_gradcam=False):
+def process(image_rgb, blur=True, show_gradcam=False, approach=None):
     """Gradio callback. Returns overlay, crops, Grad-CAM heatmaps, swatches, catalogue entry,
     JSON, colour-harmony HTML, the studio state and the studio garment choices."""
     if image_rgb is None:
@@ -174,7 +187,8 @@ def process(image_rgb, approach, blur=True, show_gradcam=False):
     if blur:
         image = blur_faces(image)
     try:
-        result = run_pipeline(image, approach, models=MODELS, with_gradcam=show_gradcam)
+        result = run_pipeline(image, approach or model_code(), models=MODELS,
+                              with_gradcam=show_gradcam)
     except (FileNotFoundError, RuntimeError) as e:   # untrained student / teacher without GPU
         raise gr.Error(str(e))
     labels = {g["garment"]: g.get("label", g["garment"]) for g in result["record"]["garments"]}
@@ -196,7 +210,7 @@ def build_ui():
         with gr.Row():
             with gr.Column():
                 image = gr.Image(sources=["upload", "webcam"], type="numpy", label="Outfit photo")
-                approach = gr.Radio(APPROACH_CHOICES, value="A", label="Segmentation approach")
+                gr.Markdown(model_note())
                 with gr.Row():
                     blur = gr.Checkbox(value=True, label="Blur faces")
                     gradcam = gr.Checkbox(value=False, label="Grad-CAM (needs classifier)")
@@ -232,7 +246,7 @@ def build_ui():
             sh_button = gr.Button("Find similar", scale=1)
         sh_out = gr.Gallery(label="Similar products", columns=8, height=220)
         record = gr.JSON(label="Outfit record (JSON)")
-        run.click(process, inputs=[image, approach, blur, gradcam],
+        run.click(process, inputs=[image, blur, gradcam],
                   outputs=[overlay, crops, heatmaps, swatches, catalogue, record, harmony,
                            state, rc_garment, sh_garment])
         rc_button.click(studio_recolor, inputs=[state, rc_garment, rc_colour, rc_strength],
