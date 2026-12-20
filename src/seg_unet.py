@@ -1,0 +1,220 @@
+"""Approach B: U-Net written and trained from scratch (random initial weights).
+
+No pretrained backbone: every weight is learned from our own labelled outfit photos.
+The model is small (base width 32) because the dataset has only a few hundred images.
+
+Reference: Ronneberger et al., U-Net (MICCAI 2015).
+"""
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.data import Dataset
+
+from src.preprocess import bilateral, clahe_lab
+
+CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+INPUT_SIZE = (384, 256)          # (height, width): portrait, divisible by 16
+
+
+# ---------------------------------------------------------------------------
+# Model
+# ---------------------------------------------------------------------------
+
+class DoubleConv(nn.Module):
+    """(3x3 conv -> BatchNorm -> ReLU) x 2."""
+
+    def __init__(self, in_ch, out_ch):
+        super().__init__()
+        self.block = nn.Sequential(
+            nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=False),
+            nn.BatchNorm2d(out_ch),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(out_ch, out_ch, 3, padding=1, bias=False),
+            nn.BatchNorm2d(out_ch),
+            nn.ReLU(inplace=True),
+        )
+
+    def forward(self, x):
+        return self.block(x)
+
+
+class Down(nn.Module):
+    def __init__(self, in_ch, out_ch):
+        super().__init__()
+        self.pool = nn.MaxPool2d(2)
+        self.conv = DoubleConv(in_ch, out_ch)
+
+    def forward(self, x):
+        return self.conv(self.pool(x))
+
+
+class Up(nn.Module):
+    """Upsample, concatenate the skip connection, then DoubleConv."""
+
+    def __init__(self, in_ch, skip_ch, out_ch):
+        super().__init__()
+        self.up = nn.ConvTranspose2d(in_ch, in_ch // 2, 2, stride=2)
+        self.conv = DoubleConv(in_ch // 2 + skip_ch, out_ch)
+
+    def forward(self, x, skip):
+        x = self.up(x)
+        if x.shape[-2:] != skip.shape[-2:]:          # odd input sizes
+            x = F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
+        return self.conv(torch.cat([skip, x], dim=1))
+
+
+class UNet(nn.Module):
+    """4-level U-Net. Output: per-pixel class logits, same height and width as input."""
+
+    def __init__(self, n_classes=len(CLASSES), in_ch=3, base=32, dropout=0.2):
+        super().__init__()
+        c = [base, base * 2, base * 4, base * 8, base * 16]
+        self.inc = DoubleConv(in_ch, c[0])
+        self.down1, self.down2 = Down(c[0], c[1]), Down(c[1], c[2])
+        self.down3, self.down4 = Down(c[2], c[3]), Down(c[3], c[4])
+        self.drop = nn.Dropout2d(dropout)
+        self.up1, self.up2 = Up(c[4], c[3], c[3]), Up(c[3], c[2], c[2])
+        self.up3, self.up4 = Up(c[2], c[1], c[1]), Up(c[1], c[0], c[0])
+        self.head = nn.Conv2d(c[0], n_classes, 1)
+        self.apply(self._init)
+
+    @staticmethod
+    def _init(m):
+        # Random (He) initialisation: training starts from scratch.
+        if isinstance(m, (nn.Conv2d, nn.ConvTranspose2d)):
+            nn.init.kaiming_normal_(m.weight, nonlinearity="relu")
+            if m.bias is not None:
+                nn.init.zeros_(m.bias)
+        elif isinstance(m, nn.BatchNorm2d):
+            nn.init.ones_(m.weight)
+            nn.init.zeros_(m.bias)
+
+    def forward(self, x):
+        x1 = self.inc(x)
+        x2 = self.down1(x1)
+        x3 = self.down2(x2)
+        x4 = self.down3(x3)
+        x5 = self.drop(self.down4(x4))
+        x = self.up1(x5, x4)
+        x = self.up2(x, x3)
+        x = self.up3(x, x2)
+        x = self.up4(x, x1)
+        return self.head(x)
+
+
+def count_parameters(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
+# ---------------------------------------------------------------------------
+# Data
+# ---------------------------------------------------------------------------
+
+MEAN = np.array([0.5, 0.5, 0.5], np.float32)
+STD = np.array([0.25, 0.25, 0.25], np.float32)
+
+
+def enhance_for_model(bgr):
+    """Same filtering as the pipeline's pre-processing (bilateral + CLAHE)."""
+    return clahe_lab(bilateral(bgr))
+
+
+def to_tensor(bgr):
+    """BGR uint8 HxWx3 -> normalised float tensor 3xHxW (RGB)."""
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    return torch.from_numpy(((rgb - MEAN) / STD).transpose(2, 0, 1).copy())
+
+
+def letterbox(image, mask, size=INPUT_SIZE):
+    """Resize to fit `size` keeping aspect ratio, pad the rest (mask padded with 0)."""
+    th, tw = size
+    h, w = image.shape[:2]
+    s = min(th / h, tw / w)
+    nh, nw = max(1, round(h * s)), max(1, round(w * s))
+    img = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_AREA)
+    top, left = (th - nh) // 2, (tw - nw) // 2
+    img = cv2.copyMakeBorder(img, top, th - nh - top, left, tw - nw - left,
+                             cv2.BORDER_CONSTANT, value=(127, 127, 127))
+    if mask is not None:
+        mask = cv2.resize(mask, (nw, nh), interpolation=cv2.INTER_NEAREST)
+        mask = cv2.copyMakeBorder(mask, top, th - nh - top, left, tw - nw - left,
+                                  cv2.BORDER_CONSTANT, value=0)
+    return img, mask, (top, left, nh, nw)
+
+
+def augment(image, mask, rng):
+    """Random flip, scale/shift/rotate, and colour jitter. Mask follows geometry only."""
+    h, w = image.shape[:2]
+    if rng.random() < 0.5:
+        image, mask = image[:, ::-1], mask[:, ::-1]
+
+    angle = rng.uniform(-10, 10)
+    scale = rng.uniform(0.8, 1.2)
+    tx, ty = rng.uniform(-0.08, 0.08) * w, rng.uniform(-0.08, 0.08) * h
+    M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, scale)
+    M[:, 2] += (tx, ty)
+    image = cv2.warpAffine(np.ascontiguousarray(image), M, (w, h), flags=cv2.INTER_LINEAR,
+                           borderMode=cv2.BORDER_REFLECT)
+    mask = cv2.warpAffine(np.ascontiguousarray(mask), M, (w, h), flags=cv2.INTER_NEAREST,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+    # colour jitter in HSV: hue shift kept small so garment colour classes stay plausible
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[..., 0] = (hsv[..., 0] + rng.uniform(-6, 6)) % 180
+    hsv[..., 1] *= rng.uniform(0.75, 1.25)
+    hsv[..., 2] *= rng.uniform(0.7, 1.3)
+    image = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR)
+    return image, mask
+
+
+class OutfitDataset(Dataset):
+    """Outfit photos + PNG index masks listed in a split file (one filename per line)."""
+
+    def __init__(self, split_file, image_dir, mask_dir, train=False, size=INPUT_SIZE):
+        names = Path(split_file).read_text(encoding="utf-8").split()
+        self.image_dir, self.mask_dir = Path(image_dir), Path(mask_dir)
+        self.items = [n for n in names if (self.mask_dir / f"{Path(n).stem}.png").exists()]
+        missing = len(names) - len(self.items)
+        if missing:
+            print(f"OutfitDataset: {missing} images in {Path(split_file).name} have no mask, skipped")
+        self.train, self.size = train, size
+        self.cache = {}
+
+    def __len__(self):
+        return len(self.items)
+
+    def _load(self, name):
+        if name not in self.cache:
+            img = cv2.imread(str(self.image_dir / name))
+            mask = cv2.imread(str(self.mask_dir / f"{Path(name).stem}.png"), cv2.IMREAD_GRAYSCALE)
+            if img is None or mask is None:
+                raise FileNotFoundError(name)
+            if mask.shape != img.shape[:2]:
+                mask = cv2.resize(mask, (img.shape[1], img.shape[0]),
+                                  interpolation=cv2.INTER_NEAREST)
+            img = enhance_for_model(img)
+            img, mask, _ = letterbox(img, mask, self.size)
+            self.cache[name] = (img, mask)
+        return self.cache[name]
+
+    def __getitem__(self, i):
+        img, mask = self._load(self.items[i])
+        if self.train:
+            # seed from torch so each DataLoader worker gets different augmentations
+            rng = np.random.default_rng(int(torch.randint(0, 2**31 - 1, (1,))))
+            img, mask = augment(img, mask, rng)
+        return to_tensor(img), torch.from_numpy(np.ascontiguousarray(mask)).long()
+
+
+def class_pixel_counts(dataset, n_classes=len(CLASSES)):
+    """Pixel count per class over a dataset (used for loss weights)."""
+    counts = np.zeros(n_classes, np.int64)
+    for i in range(len(dataset)):
+        _, mask = dataset[i]
+        counts += np.bincount(mask.numpy().ravel(), minlength=n_classes)[:n_classes]
+    return counts

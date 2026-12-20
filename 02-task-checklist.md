@@ -76,7 +76,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 28. LAB k-means to separate the dupatta, morphological open/close → `feat(seg): separate dupatta with LAB k-means`
 
 **Branch `feat/seg-unet`** (Approach B, built and trained from scratch)
-- [ ] 29. `src/seg_unet.py`: own U-Net + dataset loader with augmentation → `feat(seg): add U-Net model and data loader`
+- [x] 29. `src/seg_unet.py`: own U-Net + dataset loader with augmentation → `feat(seg): add U-Net model and data loader`
 - [ ] 30. Train from random weights (CE + Dice), weights to Drive; add `segment()` inference → `feat(seg): train U-Net from scratch`
 
 **Branch `feat/postprocess`**
