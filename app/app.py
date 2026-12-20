@@ -67,9 +67,10 @@ def swatches_html(record):
         if g.get("type"):
             extra = (f' &middot; {html.escape(g["type"])} ({g["type_conf"]:.0%}), '
                      f'{html.escape(g["pattern"])} ({g["pattern_conf"]:.0%})')
-        rows.append(f'<div style="margin-bottom:8px"><b>{html.escape(g["garment"])}</b>{extra}'
-                    f'<div>{chips}</div></div>')
-    return "".join(rows)
+        rows.append(f'<div style="margin-bottom:8px"><b>{html.escape(g.get("label", g["garment"]))}</b>'
+                    f'{extra}<div>{chips}</div></div>')
+    style = record.get("style") or "not sure"
+    return f'<p><b>Outfit style:</b> {html.escape(style)}</p>' + "".join(rows)
 
 
 def process(image_rgb, approach, blur=True, show_gradcam=False):
@@ -83,8 +84,9 @@ def process(image_rgb, approach, blur=True, show_gradcam=False):
         result = run_pipeline(image, approach, models=MODELS, with_gradcam=show_gradcam)
     except (FileNotFoundError, RuntimeError) as e:   # untrained student / teacher without GPU
         raise gr.Error(str(e))
-    crops = [(to_rgb(c), g) for g, c in result["crops"].items()]
-    heatmaps = [(to_rgb(h), g) for g, h in result["heatmaps"].items()]
+    labels = {g["garment"]: g.get("label", g["garment"]) for g in result["record"]["garments"]}
+    crops = [(to_rgb(c), labels.get(g, g)) for g, c in result["crops"].items()]
+    heatmaps = [(to_rgb(h), labels.get(g, g)) for g, h in result["heatmaps"].items()]
     return (to_rgb(result["overlay"]), crops, heatmaps, swatches_html(result["record"]),
             result["record"])
 
@@ -92,7 +94,7 @@ def process(image_rgb, approach, blur=True, show_gradcam=False):
 def build_ui():
     with gr.Blocks(title="Pakistani Outfit Decomposer", delete_cache=(300, 300)) as demo:
         gr.Markdown("# Pakistani Outfit Decomposer\n"
-                    "Splits a full-outfit photo into **kameez, shalwar, dupatta and footwear**.")
+                    "Splits an outfit photo, eastern or western, into **upper, lower, dress, dupatta/scarf and footwear**, with colours, type and style.")
         with gr.Row():
             with gr.Column():
                 image = gr.Image(sources=["upload", "webcam"], type="numpy", label="Outfit photo")

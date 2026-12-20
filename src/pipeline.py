@@ -67,8 +67,8 @@ class Models:
             if not path.exists():
                 return None
             from src.garment_classifier import load_cnn
-            self._cnn = load_cnn(path, self._device())
-        return self._cnn
+            self._cnn = load_cnn(path, self._device()) or False   # False: checked, unusable
+        return self._cnn or None
 
 
 def segment(pre, approach, models, classes):
@@ -83,6 +83,19 @@ def segment(pre, approach, models, classes):
         # the teacher sees the unfiltered image, as when it labels the training photos
         return teacher_segment(pre["original"], models.teacher, classes)[0]
     raise ValueError(f"Unknown approach {approach!r}; choose from {sorted(APPROACHES)}")
+
+
+def guess_style(index, classes, tags):
+    """Eastern / Western / Fusion. Uses the classifier's garment types when available;
+    otherwise only a visible dupatta over an upper garment is taken as a sign of an
+    eastern outfit."""
+    if tags:
+        from src.garment_classifier import outfit_style
+        return outfit_style(t["type"] for t in tags.values())
+    present = {classes[i] for i in set(index.ravel().tolist()) if i > 0}
+    if {"dupatta", "upper"} <= present:
+        return "Eastern"
+    return None
 
 
 def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with_gradcam=False,
@@ -129,9 +142,11 @@ def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with
                 cam, _ = gradcam(cnn, crop, head="type", garment=garment)
                 heatmaps[garment] = overlay_heatmap(crop, cam)
 
+    style = guess_style(index, classes, tags)
     seconds = time.perf_counter() - t0
     record = output.outfit_record(index, classes, colours=colours, tags=tags or None,
-                                  approach=approach, image_id=image_id, seconds=seconds)
+                                  approach=approach, image_id=image_id, seconds=seconds,
+                                  style=style)
     record["person_detected"] = bool(pre["detected"])
     return {"index": index, "image": resized, "overlay": output.overlay(resized, index, classes),
             "crops": crops, "heatmaps": heatmaps, "record": record}

@@ -253,9 +253,9 @@ def merge_speed_rows(path, new_rows):
 
 def cmd_speed(args, cfg):
     from src.pipeline import Models
-    names = (REPO_ROOT / cfg["paths"]["splits"] / f"{args.split}.txt").read_text().split()
-    images = [im for im in (cv2.imread(str(Path(cfg["paths"]["raw_images"]) / n))
-                            for n in names[:args.n]) if im is not None]
+    names, image_dir, _ = seg_data(cfg, args.data, args.split)
+    images = [im for im in (cv2.imread(str(Path(image_dir) / n)) for n in names[:args.n])
+              if im is not None]
     if not images:
         raise SystemExit("No test images found")
     models = Models(cfg, device=args.device)
@@ -268,22 +268,35 @@ def cmd_speed(args, cfg):
     merge_speed_rows(REPO_ROOT / "results" / "speed.csv", rows)
 
 
+def seg_data(cfg, data, split):
+    """(image names, image dir, mask dir) for our outfit photos or the ATR set."""
+    splits = REPO_ROOT / cfg["paths"]["splits"]
+    if data == "atr":
+        atr = Path(cfg["paths"]["atr"])
+        return (splits / "atr" / f"{split}.txt").read_text().split(), atr / "images", atr / "masks"
+    return ((splits / f"{split}.txt").read_text().split(), cfg["paths"]["raw_images"],
+            cfg["paths"]["masks"])
+
+
 def cmd_seg(args, cfg):
     from src.pipeline import Models
-    names = (REPO_ROOT / cfg["paths"]["splits"] / f"{args.split}.txt").read_text().split()
+    names, image_dir, mask_dir = seg_data(cfg, args.data, args.split)
+    if args.limit:
+        names = names[:args.limit]
     models = Models(cfg)
     summary, per_image = [], []
     for approach in args.approach:
-        m, rows = evaluate_segmentation(approach, names, cfg["paths"]["raw_images"],
-                                        cfg["paths"]["masks"], models, cfg)
+        m, rows = evaluate_segmentation(approach, names, image_dir, mask_dir, models, cfg)
         per_image += rows
-        summary.append({"approach": approach, "split": args.split, "images": len(rows),
+        summary.append({"approach": approach, "data": args.data, "split": args.split,
+                        "images": len(rows),
                         "miou": _fmt(m["miou"]), "miou_garments": _fmt(m["miou_garments"]),
                         "pixel_accuracy": _fmt(m["pixel_accuracy"]),
                         **{f"iou_{c}": _fmt(v) for c, v in m["iou"].items()}})
         print(summary[-1])
-    write_csv(REPO_ROOT / "results" / "segmentation.csv", summary)
-    write_csv(REPO_ROOT / "results" / "segmentation_per_image.csv", per_image)
+    suffix = "" if args.data == "outfits" else f"_{args.data}"
+    write_csv(REPO_ROOT / "results" / f"segmentation{suffix}.csv", summary)
+    write_csv(REPO_ROOT / "results" / f"segmentation{suffix}_per_image.csv", per_image)
 
 
 def main():
@@ -293,6 +306,8 @@ def main():
     p = sub.add_parser("seg", help="segmentation metrics")
     p.add_argument("--approach", nargs="+", default=["A", "B"])
     p.add_argument("--split", default="test")
+    p.add_argument("--data", default="outfits", choices=["outfits", "atr"])
+    p.add_argument("--limit", type=int, default=None, help="only the first N test images")
     p = sub.add_parser("attr", help="attribute metrics against hand labels")
     p.add_argument("--approach", nargs="+", default=["A"])
     p.add_argument("--split", default="test")
@@ -303,6 +318,7 @@ def main():
     p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     p.add_argument("--split", default="test")
     p.add_argument("--n", type=int, default=20, help="number of images to time")
+    p.add_argument("--data", default="outfits", choices=["outfits", "atr"])
     args = parser.parse_args()
     {"seg": cmd_seg, "attr": cmd_attr, "speed": cmd_speed}[args.cmd](args, cfg)
 

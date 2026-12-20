@@ -61,7 +61,7 @@ def _toy_dataset(tmp_path, n=6):
         mask = np.zeros((96, 64), np.uint8)
         img[10:50, 16:48] = (40, 40, 200); mask[10:50, 16:48] = 1     # kameez
         img[50:85, 20:44] = (235, 235, 235); mask[50:85, 20:44] = 2   # shalwar
-        img[85:94, 18:46] = (20, 20, 20); mask[85:94, 18:46] = 4      # footwear
+        img[85:94, 18:46] = (20, 20, 20); mask[85:94, 18:46] = 5      # footwear
         cv2.imwrite(str(tmp_path / "img" / f"{i}.png"), img)
         cv2.imwrite(str(tmp_path / "mask" / f"{i}.png"), mask)
         names.append(f"{i}.png")
@@ -71,7 +71,7 @@ def _toy_dataset(tmp_path, n=6):
 
 def test_dice_loss_perfect_prediction_near_zero():
     target = torch.zeros(1, 8, 8, dtype=torch.long); target[0, 2:6, 2:6] = 2
-    logits = torch.nn.functional.one_hot(target, 5).permute(0, 3, 1, 2).float() * 50
+    logits = torch.nn.functional.one_hot(target, 6).permute(0, 3, 1, 2).float() * 50
     assert su.dice_loss(logits, target).item() < 0.05
 
 

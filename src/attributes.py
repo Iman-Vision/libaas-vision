@@ -113,7 +113,8 @@ def garment_colours(image, index, classes, k=3):
 def vlm_tag_prompt(garment):
     from src.garment_classifier import PATTERNS, TYPE_GROUPS
     types = list(TYPE_GROUPS.get(garment, {})) or ["unknown"]
-    return (f"This image shows the {garment} from a Pakistani outfit. "
+    from src.classes import display_name
+    return (f"This image shows the {display_name(garment)} from an outfit (eastern or western). "
             f"Choose its type from: {', '.join(types)}. "
             f"Choose its pattern from: {', '.join(PATTERNS)}. "
             'Answer only with JSON: {"type": "...", "pattern": "..."}')

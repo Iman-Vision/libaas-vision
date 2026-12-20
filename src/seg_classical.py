@@ -2,9 +2,13 @@
 
 1. GrabCut from the person box separates the person from the background.
 2. Canny edges + colour change, searched only inside body-proportion bands, find the
-   kameez hem and the ankle line, splitting kameez / shalwar / footwear.
-3. k-means in LAB over the upper body separates the dupatta from the kameez: the
-   colour cluster that owns the shoulders but not the area just above the hem.
+   hem of the upper garment (kameez, shirt) and the ankle line, splitting upper / lower /
+   footwear.
+3. k-means in LAB over the upper body separates the dupatta (or scarf) from the upper
+   garment: the colour cluster that owns the shoulders but not the area just above the hem.
+
+Limitation: rules cannot tell a one-piece dress from a top and skirt of the same colour,
+so approach A never predicts the `dress` class.
 4. Morphological opening and closing clean each garment mask.
 
 Entry point: segment(image, box) -> (index mask, info).
@@ -13,7 +17,7 @@ Entry point: segment(image, box) -> (index mask, info).
 import cv2
 import numpy as np
 
-CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+from src.classes import CLASSES, PAINT_ORDER
 
 
 def grabcut_person(image, box=None, iterations=5, inset=0.03):
@@ -42,7 +46,7 @@ def grabcut_person(image, box=None, iterations=5, inset=0.03):
 
 
 # Body-proportion bands, as fractions of the person's height (top of head = 0, sole = 1).
-# A kameez hem sits between mid-thigh and below the knee; the ankle line near the bottom.
+# An upper-garment hem (kameez, long shirt) sits between the waist and below the knee; the ankle line near the bottom.
 HEAD_END = 0.12          # rows above this are head/hair, never garment
 HEM_BAND = (0.40, 0.78)
 ANKLE_BAND = (0.86, 0.975)
@@ -101,12 +105,12 @@ def find_boundary(score, top, height, band, default, min_score=0.5):
 
 
 def split_body(image, fg):
-    """Split the person mask into kameez, shalwar and footwear by rows.
+    """Split the person mask into upper, lower and footwear by rows.
 
     Returns ({garment: bool mask}, {"top", "hem", "ankle", "bottom"} row indices).
     """
     rows = np.flatnonzero(fg.any(axis=1))
-    empty = {g: np.zeros_like(fg) for g in ("kameez", "shalwar", "footwear")}
+    empty = {g: np.zeros_like(fg) for g in ("upper", "lower", "footwear")}
     if len(rows) < 10:
         return empty, {}
     top, bottom = int(rows[0]), int(rows[-1]) + 1
@@ -120,8 +124,8 @@ def split_body(image, fg):
 
     r = np.arange(fg.shape[0])[:, None]
     masks = {
-        "kameez": fg & (r >= head_end) & (r < hem),
-        "shalwar": fg & (r >= hem) & (r < ankle),
+        "upper": fg & (r >= head_end) & (r < hem),
+        "lower": fg & (r >= hem) & (r < ankle),
         "footwear": fg & (r >= ankle),
     }
     return masks, {"top": top, "hem": hem, "ankle": ankle, "bottom": bottom}
@@ -143,42 +147,42 @@ def kmeans_lab(image, mask, k=3, max_samples=20000, seed=0):
     return dists.argmin(axis=1), centres
 
 
-def separate_dupatta(image, kameez, rows, k=3, band=0.15, min_dist=20.0, min_share=0.25):
-    """Split the upper-body mask into (kameez, dupatta) by LAB k-means.
+def separate_dupatta(image, upper, rows, k=3, band=0.15, min_dist=20.0, min_share=0.25):
+    """Split the upper-body mask into (upper, dupatta) by LAB k-means.
 
-    The kameez colour is the most common cluster in a band just above the hem; the
+    The upper colour is the most common cluster in a band just above the hem; the
     dupatta is the most common cluster in a band at the shoulders, if it differs from
-    the kameez colour by at least `min_dist` in LAB and covers at least `min_share` of
+    the upper colour by at least `min_dist` in LAB and covers at least `min_share` of
     the shoulder band. If not, no dupatta is reported (same-colour dupattas are a known
     failure case of this approach).
     """
-    empty = np.zeros_like(kameez)
-    if kameez.sum() < 50 or not rows:
-        return kameez, empty
-    labels, centres = kmeans_lab(image, kameez, k=k)
-    cluster = np.full(kameez.shape, -1, int)
-    cluster[kameez] = labels
+    empty = np.zeros_like(upper)
+    if upper.sum() < 50 or not rows:
+        return upper, empty
+    labels, centres = kmeans_lab(image, upper, k=k)
+    cluster = np.full(upper.shape, -1, int)
+    cluster[upper] = labels
 
-    upper = np.flatnonzero(kameez.any(axis=1))
-    u_top, u_bot = int(upper[0]), int(upper[-1]) + 1
+    upper_rows = np.flatnonzero(upper.any(axis=1))
+    u_top, u_bot = int(upper_rows[0]), int(upper_rows[-1]) + 1
     span = max(1, int(band * (u_bot - u_top)))
     shoulder = cluster[u_top:u_top + span]
     above_hem = cluster[u_bot - span:u_bot]
     shoulder, above_hem = shoulder[shoulder >= 0], above_hem[above_hem >= 0]
     if len(shoulder) == 0 or len(above_hem) == 0:
-        return kameez, empty
+        return upper, empty
 
-    kameez_c = np.bincount(above_hem, minlength=len(centres)).argmax()
+    upper_c = np.bincount(above_hem, minlength=len(centres)).argmax()
     counts = np.bincount(shoulder, minlength=len(centres))
     dupatta_c = counts.argmax()
-    if dupatta_c == kameez_c:
-        return kameez, empty
-    if np.linalg.norm(centres[dupatta_c] - centres[kameez_c]) < min_dist:
-        return kameez, empty
+    if dupatta_c == upper_c:
+        return upper, empty
+    if np.linalg.norm(centres[dupatta_c] - centres[upper_c]) < min_dist:
+        return upper, empty
     if counts[dupatta_c] / len(shoulder) < min_share:
-        return kameez, empty
+        return upper, empty
     dupatta = cluster == dupatta_c
-    return kameez & ~dupatta, dupatta
+    return upper & ~dupatta, dupatta
 
 
 def clean(mask, kernel=5):
@@ -189,7 +193,6 @@ def clean(mask, kernel=5):
     return m.astype(bool)
 
 
-PAINT_ORDER = ["kameez", "shalwar", "dupatta", "footwear"]
 
 
 def segment(image, box=None, classes=CLASSES, kernel=5):
@@ -200,10 +203,11 @@ def segment(image, box=None, classes=CLASSES, kernel=5):
     """
     fg = grabcut_person(image, box)
     parts, rows = split_body(image, fg)
-    kameez, dupatta = separate_dupatta(image, parts["kameez"], rows)
-    parts["kameez"], parts["dupatta"] = kameez, dupatta
+    upper, dupatta = separate_dupatta(image, parts["upper"], rows)
+    parts["upper"], parts["dupatta"] = upper, dupatta
 
     index = np.zeros(image.shape[:2], np.uint8)
     for garment in PAINT_ORDER:
-        index[clean(parts[garment], kernel)] = classes.index(garment)
+        if garment in parts:                      # approach A never predicts "dress"
+            index[clean(parts[garment], kernel)] = classes.index(garment)
     return index, {"person": fg, "rows": rows}
