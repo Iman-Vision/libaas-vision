@@ -84,7 +84,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 32. Resolve overlaps, smooth edges → `feat(post): resolve overlaps and smooth edges`
 
 **Branch `feat/attributes`**
-- [ ] 33. Dominant colours per piece (LAB k-means) mapped to names → `feat(attr): extract dominant colours per garment`
+- [x] 33. Dominant colours per piece (LAB k-means) mapped to names → `feat(attr): extract dominant colours per garment`
 - [ ] 34. Own small CNN for type and pattern, trained from scratch on Fashion Product Images, plus HOG + SVM baseline (weights to Drive) → `feat(attr): train garment classifier from scratch`
 - [ ] 35. Qwen3-VL zero-shot type tags for comparison → `feat(attr): add Qwen3-VL zero-shot tags`
 - [ ] 36. Grad-CAM heatmaps for our CNN (own implementation) → `feat(attr): add Grad-CAM heatmaps`
