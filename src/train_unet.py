@@ -1,0 +1,137 @@
+"""Train the U-Net (approach B) from random weights on our labelled outfit photos.
+
+Usage (Colab, T4):
+    python -m src.train_unet --epochs 150 --batch 8
+The best checkpoint (by validation mIoU) goes to the weights path in the config
+(Drive, never git); the per-epoch history goes to results/unet_history.csv.
+"""
+
+import argparse
+import csv
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import DataLoader
+
+from src.config import REPO_ROOT, load_config
+from src.seg_unet import (CLASSES, OutfitDataset, SegLoss, UNet, class_pixel_counts,
+                          class_weights_from_counts, count_parameters)
+
+
+def confusion(pred, target, n):
+    idx = target.view(-1) * n + pred.view(-1)
+    return torch.bincount(idx, minlength=n * n).view(n, n)
+
+
+def miou_from_confusion(cm):
+    cm = cm.double()
+    inter = cm.diag()
+    union = cm.sum(0) + cm.sum(1) - inter
+    iou = inter / union.clamp(min=1)
+    return iou, iou[union > 0].mean().item()
+
+
+def run_epoch(model, loader, loss_fn, device, optimizer=None, scaler=None):
+    train = optimizer is not None
+    model.train(train)
+    n = len(CLASSES)
+    cm = torch.zeros(n, n, dtype=torch.long, device=device)
+    total, count = 0.0, 0
+    for x, y in loader:
+        x, y = x.to(device), y.to(device)
+        with torch.set_grad_enabled(train), torch.autocast(
+                device_type=device.type, dtype=torch.float16, enabled=scaler is not None):
+            logits = model(x)
+            loss = loss_fn(logits.float(), y)
+        if train:
+            optimizer.zero_grad(set_to_none=True)
+            if scaler is not None:
+                scaler.scale(loss).backward()
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss.backward()
+                optimizer.step()
+        total += loss.item() * len(x)
+        count += len(x)
+        cm += confusion(logits.argmax(1), y, n)
+    iou, miou = miou_from_confusion(cm)
+    return total / max(count, 1), miou, iou.tolist()
+
+
+def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
+          device=None, workers=2, history_path=None, seed=42, patience=40):
+    torch.manual_seed(seed)
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    model = UNet(n_classes=len(CLASSES), base=base).to(device)
+    print(f"U-Net from scratch: {count_parameters(model):,} parameters on {device}")
+
+    weights = class_weights_from_counts(class_pixel_counts(train_ds)).to(device)
+    loss_fn = SegLoss(weights)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
+
+    train_dl = DataLoader(train_ds, batch_size=batch, shuffle=True, num_workers=workers,
+                          drop_last=len(train_ds) > batch)
+    val_dl = DataLoader(val_ds, batch_size=batch, num_workers=workers)
+
+    best, since_best, history = -1.0, 0, []
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    for epoch in range(1, epochs + 1):
+        t0 = time.time()
+        tr_loss, tr_miou, _ = run_epoch(model, train_dl, loss_fn, device, optimizer, scaler)
+        va_loss, va_miou, va_iou = run_epoch(model, val_dl, loss_fn, device)
+        scheduler.step()
+        history.append({"epoch": epoch, "train_loss": tr_loss, "train_miou": tr_miou,
+                        "val_loss": va_loss, "val_miou": va_miou,
+                        **{f"val_iou_{c}": v for c, v in zip(CLASSES, va_iou)}})
+        flag = ""
+        if va_miou > best:
+            best, since_best, flag = va_miou, 0, " *"
+            torch.save({"model": model.state_dict(), "classes": CLASSES, "base": base,
+                        "epoch": epoch, "val_miou": va_miou}, out_path)
+        else:
+            since_best += 1
+        print(f"epoch {epoch:3d}  loss {tr_loss:.3f}/{va_loss:.3f}  "
+              f"mIoU {tr_miou:.3f}/{va_miou:.3f}  {time.time() - t0:.0f}s{flag}")
+        if since_best >= patience:
+            print(f"No val improvement for {patience} epochs, stopping")
+            break
+
+    if history_path:
+        Path(history_path).parent.mkdir(parents=True, exist_ok=True)
+        with open(history_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(history[0]))
+            writer.writeheader()
+            writer.writerows(history)
+    print(f"Best val mIoU {best:.3f}, saved to {out_path}")
+    return best, history
+
+
+def main():
+    cfg = load_config()
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--epochs", type=int, default=150)
+    parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--base", type=int, default=32, help="U-Net base width")
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--out", default=cfg["models"]["unet_weights"])
+    args = parser.parse_args()
+
+    splits = REPO_ROOT / cfg["paths"]["splits"]
+    images, masks = cfg["paths"]["raw_images"], cfg["paths"]["masks"]
+    train_ds = OutfitDataset(splits / "train.txt", images, masks, train=True)
+    val_ds = OutfitDataset(splits / "val.txt", images, masks, train=False)
+    print(f"train {len(train_ds)} images, val {len(val_ds)} images")
+    train(train_ds, val_ds, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr,
+          base=args.base, workers=args.workers,
+          history_path=REPO_ROOT / "results" / "unet_history.csv")
+
+
+if __name__ == "__main__":
+    main()

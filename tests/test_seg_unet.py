@@ -51,3 +51,41 @@ def test_dataset_reads_split(tmp_path):
     x, y = ds[0]
     assert x.shape == (3, *su.INPUT_SIZE) and y.shape == su.INPUT_SIZE and y.dtype == torch.long
     assert su.class_pixel_counts(ds)[1] > 0
+
+
+def _toy_dataset(tmp_path, n=6):
+    (tmp_path / "img").mkdir(); (tmp_path / "mask").mkdir()
+    names = []
+    for i in range(n):
+        img = np.full((96, 64, 3), 150, np.uint8)
+        mask = np.zeros((96, 64), np.uint8)
+        img[10:50, 16:48] = (40, 40, 200); mask[10:50, 16:48] = 1     # kameez
+        img[50:85, 20:44] = (235, 235, 235); mask[50:85, 20:44] = 2   # shalwar
+        img[85:94, 18:46] = (20, 20, 20); mask[85:94, 18:46] = 4      # footwear
+        cv2.imwrite(str(tmp_path / "img" / f"{i}.png"), img)
+        cv2.imwrite(str(tmp_path / "mask" / f"{i}.png"), mask)
+        names.append(f"{i}.png")
+    (tmp_path / "split.txt").write_text("\n".join(names))
+    return tmp_path
+
+
+def test_dice_loss_perfect_prediction_near_zero():
+    target = torch.zeros(1, 8, 8, dtype=torch.long); target[0, 2:6, 2:6] = 2
+    logits = torch.nn.functional.one_hot(target, 5).permute(0, 3, 1, 2).float() * 50
+    assert su.dice_loss(logits, target).item() < 0.05
+
+
+def test_training_learns_toy_data_and_segment_works(tmp_path):
+    from src.train_unet import train
+    d = _toy_dataset(tmp_path)
+    ds = su.OutfitDataset(d / "split.txt", d / "img", d / "mask", train=False, size=(96, 64))
+    torch.manual_seed(0)
+    best, history = train(ds, ds, d / "unet.pt", epochs=40, batch=3, lr=3e-3, base=8,
+                          device="cpu", workers=0, history_path=d / "hist.csv")
+    assert history[-1]["train_loss"] < history[0]["train_loss"]
+    assert best > 0.6
+    model = su.load_model(d / "unet.pt")
+    img = cv2.imread(str(d / "img" / "0.png"))
+    pred = su.segment(img, model, size=(96, 64))
+    assert pred.shape == (96, 64) and pred.dtype == np.uint8
+    assert pred[30, 32] == 1 and pred[70, 32] == 2

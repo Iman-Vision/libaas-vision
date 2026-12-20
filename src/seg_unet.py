@@ -218,3 +218,65 @@ def class_pixel_counts(dataset, n_classes=len(CLASSES)):
         _, mask = dataset[i]
         counts += np.bincount(mask.numpy().ravel(), minlength=n_classes)[:n_classes]
     return counts
+
+
+# ---------------------------------------------------------------------------
+# Loss
+# ---------------------------------------------------------------------------
+
+def dice_loss(logits, target, n_classes=len(CLASSES), eps=1.0):
+    """Soft Dice loss averaged over the garment classes (background excluded),
+    which helps small classes such as dupatta and footwear."""
+    probs = logits.softmax(dim=1)
+    onehot = F.one_hot(target, n_classes).permute(0, 3, 1, 2).float()
+    dims = (0, 2, 3)
+    inter = (probs * onehot).sum(dims)
+    union = probs.sum(dims) + onehot.sum(dims)
+    dice = (2 * inter + eps) / (union + eps)
+    return 1 - dice[1:].mean()
+
+
+class SegLoss(nn.Module):
+    """Weighted cross-entropy + Dice."""
+
+    def __init__(self, class_weights=None, dice_weight=1.0):
+        super().__init__()
+        self.ce = nn.CrossEntropyLoss(weight=class_weights)
+        self.dice_weight = dice_weight
+
+    def forward(self, logits, target):
+        return self.ce(logits, target) + self.dice_weight * dice_loss(logits, target)
+
+
+def class_weights_from_counts(counts):
+    """Inverse square-root frequency, normalised to mean 1."""
+    freq = counts / max(counts.sum(), 1)
+    w = 1.0 / np.sqrt(np.maximum(freq, 1e-6))
+    return torch.tensor(w / w.mean(), dtype=torch.float32)
+
+
+# ---------------------------------------------------------------------------
+# Inference
+# ---------------------------------------------------------------------------
+
+def load_model(path, device="cpu"):
+    ckpt = torch.load(path, map_location=device)
+    model = UNet(n_classes=len(ckpt.get("classes", CLASSES)), base=ckpt.get("base", 32))
+    model.load_state_dict(ckpt["model"])
+    return model.to(device).eval()
+
+
+@torch.no_grad()
+def segment(image, model, size=INPUT_SIZE, enhance=True):
+    """Run the U-Net on a BGR image. Returns a uint8 index mask of the image size.
+
+    Pass enhance=False if the image already went through bilateral + CLAHE
+    (src.preprocess), so it is not filtered twice.
+    """
+    h, w = image.shape[:2]
+    img = enhance_for_model(image) if enhance else image
+    boxed, _, (top, left, nh, nw) = letterbox(img, None, size)
+    device = next(model.parameters()).device
+    logits = model(to_tensor(boxed)[None].to(device))[:, :, top:top + nh, left:left + nw]
+    logits = F.interpolate(logits, size=(h, w), mode="bilinear", align_corners=False)
+    return logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
