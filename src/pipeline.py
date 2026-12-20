@@ -1,0 +1,145 @@
+"""End-to-end pipeline: run_pipeline(image, approach) -> masks, crops, JSON, overlay.
+
+Stages: pre-processing -> segmentation (A classical / B U-Net from scratch) ->
+post-processing -> attributes (colours, type, pattern, optional Grad-CAM) -> output.
+"""
+
+import time
+from pathlib import Path
+
+import cv2
+
+from src import attributes, output, postprocess, preprocess, seg_classical
+from src.config import load_config
+
+APPROACHES = {
+    "A": "classical (GrabCut + edges + LAB k-means)",
+    "B": "U-Net trained from scratch",
+}
+
+
+class Models:
+    """Loads the trained models once, on first use. Missing classifier weights are
+    allowed (type/pattern are then left out); missing U-Net weights only fail when
+    approach B is asked for."""
+
+    def __init__(self, cfg=None, device=None):
+        self.cfg = cfg or load_config()
+        self.device = device
+        self._unet = self._cnn = None
+
+    def _device(self):
+        if self.device is None:
+            import torch
+            self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        return self.device
+
+    @property
+    def unet(self):
+        if self._unet is None:
+            path = Path(self.cfg["models"]["unet_weights"])
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"U-Net weights not found at {path}. Train them with "
+                    "`python -m src.train_unet` (approach B).")
+            from src.seg_unet import load_model
+            self._unet = load_model(path, self._device())
+        return self._unet
+
+    @property
+    def cnn(self):
+        if self._cnn is None:
+            path = Path(self.cfg["models"]["classifier_weights"])
+            if not path.exists():
+                return None
+            from src.garment_classifier import load_cnn
+            self._cnn = load_cnn(path, self._device())
+        return self._cnn
+
+
+def segment(pre, approach, models, classes):
+    if approach == "A":
+        index, _ = seg_classical.segment(pre["full"], box=pre["box"], classes=classes)
+        return index
+    if approach == "B":
+        from src.seg_unet import segment as unet_segment
+        return unet_segment(pre["full"], models.unet, enhance=False)
+    raise ValueError(f"Unknown approach {approach!r}; choose from {sorted(APPROACHES)}")
+
+
+def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with_gradcam=False,
+                 image_id=None):
+    """Run the whole pipeline on one BGR image.
+
+    Returns a dict:
+      index     uint8 class-index mask (size of the resized image)
+      image     the resized input (BGR) that `index`, `overlay` and crops refer to
+      overlay   coloured mask overlay (BGR)
+      crops     {garment: crop BGR}
+      heatmaps  {garment: Grad-CAM overlay BGR} (only if with_gradcam)
+      record    JSON-serialisable outfit record
+    """
+    cfg = cfg or (models.cfg if models else load_config())
+    models = models or Models(cfg)
+    classes = cfg["classes"]
+    t0 = time.perf_counter()
+
+    pre = preprocess.preprocess(image, cfg.get("preprocess"))
+    h, w = pre["full"].shape[:2]
+    resized = cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA) \
+        if image.shape[:2] != (h, w) else image
+
+    index = segment(pre, approach, models, classes)
+    post = cfg.get("postprocess", {})
+    index = postprocess.postprocess(index, classes, min_area=post.get("min_blob_area", 500),
+                                    smooth_kernel=post.get("smooth_kernel", 5))
+
+    # colours from the unfiltered image: CLAHE shifts lightness, which changes colour names
+    colours = attributes.garment_colours(resized, index, classes,
+                                         k=cfg.get("attributes", {}).get("n_colours", 3))
+    crops = {g: c for g, (c, _) in output.garment_crops(resized, index, classes).items()}
+
+    tags, heatmaps = {}, {}
+    cnn = models.cnn if classify else None
+    if cnn is not None:
+        from src.garment_classifier import predict
+        for garment, crop in crops.items():
+            tags[garment] = predict(cnn, crop, garment)
+            if with_gradcam:
+                from src.gradcam import gradcam, overlay_heatmap
+                cam, _ = gradcam(cnn, crop, head="type", garment=garment)
+                heatmaps[garment] = overlay_heatmap(crop, cam)
+
+    seconds = time.perf_counter() - t0
+    record = output.outfit_record(index, classes, colours=colours, tags=tags or None,
+                                  approach=approach, image_id=image_id, seconds=seconds)
+    record["person_detected"] = bool(pre["detected"])
+    return {"index": index, "image": resized, "overlay": output.overlay(resized, index, classes),
+            "crops": crops, "heatmaps": heatmaps, "record": record}
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="Run the outfit decomposer on one image")
+    parser.add_argument("image")
+    parser.add_argument("--approach", default="A", choices=sorted(APPROACHES))
+    parser.add_argument("--out", default="results/demo")
+    parser.add_argument("--gradcam", action="store_true")
+    args = parser.parse_args()
+
+    img = cv2.imread(args.image)
+    if img is None:
+        raise SystemExit(f"Cannot read {args.image}")
+    res = run_pipeline(img, args.approach, with_gradcam=args.gradcam,
+                       image_id=Path(args.image).name)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    stem = Path(args.image).stem
+    cv2.imwrite(str(out / f"{stem}_{args.approach}_overlay.png"), res["overlay"])
+    for g, crop in res["crops"].items():
+        cv2.imwrite(str(out / f"{stem}_{args.approach}_{g}.png"), crop)
+    print(output.to_json(res["record"], out / f"{stem}_{args.approach}.json"))
+
+
+if __name__ == "__main__":
+    main()

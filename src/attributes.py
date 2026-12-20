@@ -13,17 +13,19 @@ import re
 import cv2
 import numpy as np
 
-# Named colours (RGB). Names match Fashion Product Images baseColour values.
+# Named colours (RGB). Names match Fashion Product Images baseColour values. A name can
+# have several reference shades so wide hue families (blue, green, grey) are covered.
 COLOUR_NAMES = {
     "Black": (20, 20, 20), "White": (245, 245, 245), "Off White": (235, 228, 210),
-    "Cream": (240, 225, 185), "Grey": (128, 128, 128), "Silver": (192, 192, 196),
-    "Red": (200, 30, 40), "Maroon": (115, 20, 35), "Pink": (240, 140, 170),
+    "Cream": (240, 225, 185), "Grey": [(128, 128, 128), (90, 90, 90), (170, 170, 170)], "Silver": (192, 192, 196),
+    "Red": (200, 30, 40), "Maroon": (115, 20, 35), "Pink": [(240, 140, 170), (220, 90, 140)],
     "Magenta": (200, 30, 130), "Peach": (250, 190, 150), "Orange": (240, 120, 30),
     "Rust": (170, 70, 30), "Mustard": (210, 165, 30), "Yellow": (245, 220, 50),
     "Gold": (200, 160, 70), "Beige": (215, 195, 160), "Brown": (110, 70, 40),
-    "Olive": (110, 115, 40), "Green": (40, 140, 60), "Sea Green": (60, 170, 130),
-    "Teal": (0, 120, 120), "Turquoise Blue": (40, 190, 200), "Blue": (40, 80, 200),
-    "Navy Blue": (25, 35, 90), "Purple": (110, 40, 140), "Lavender": (185, 160, 220),
+    "Olive": (110, 115, 40), "Green": [(40, 140, 60), (100, 170, 80)], "Sea Green": (60, 170, 130),
+    "Teal": (0, 120, 120), "Turquoise Blue": (40, 190, 200),
+    "Blue": [(40, 80, 200), (30, 120, 200), (100, 150, 220)],
+    "Navy Blue": (25, 35, 90), "Purple": [(110, 40, 140), (150, 80, 180)], "Lavender": (185, 160, 220),
 }
 
 
@@ -33,8 +35,12 @@ def _to_lab(rgb_uint8):
     return cv2.cvtColor(arr, cv2.COLOR_RGB2LAB).reshape(-1, 3)
 
 
-_NAMES = list(COLOUR_NAMES)
-_PALETTE_LAB = _to_lab(np.array(list(COLOUR_NAMES.values()), np.uint8))
+_NAMES, _SHADES = [], []
+for _name, _rgb in COLOUR_NAMES.items():
+    for _shade in (_rgb if isinstance(_rgb, list) else [_rgb]):
+        _NAMES.append(_name)
+        _SHADES.append(_shade)
+_PALETTE_LAB = _to_lab(np.array(_SHADES, np.uint8))
 
 
 def name_colour(rgb):
@@ -43,11 +49,13 @@ def name_colour(rgb):
     return _NAMES[int(np.linalg.norm(_PALETTE_LAB - lab, axis=1).argmin())]
 
 
-def dominant_colours(image, mask, k=3, max_samples=20000, min_pixels=50, seed=0):
+def dominant_colours(image, mask, k=3, max_samples=20000, min_pixels=50, seed=0,
+                     merge_delta_e=12.0):
     """Dominant colours of the pixels under `mask` in a BGR image.
 
-    Returns [{"name", "hex", "rgb", "share"}] sorted by share; clusters that map to the
-    same colour name are merged.
+    Returns [{"name", "hex", "rgb", "share"}] sorted by share. Clusters closer than
+    `merge_delta_e` in LAB are merged first (k-means splits flat colours on noise), and
+    clusters that map to the same colour name are merged too.
     """
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB).reshape(-1, 3)
     pix = rgb[mask.reshape(-1).astype(bool)]
@@ -60,8 +68,18 @@ def dominant_colours(image, mask, k=3, max_samples=20000, min_pixels=50, seed=0)
     k = min(k, len(np.unique(pix, axis=0)))
     cv2.setRNGSeed(seed)
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.2)
-    _, labels, _ = cv2.kmeans(lab, k, None, criteria, 3, cv2.KMEANS_PP_CENTERS)
+    _, labels, centres = cv2.kmeans(lab, k, None, criteria, 3, cv2.KMEANS_PP_CENTERS)
     labels = labels.ravel()
+    # merge near-identical clusters into the larger one
+    sizes = np.bincount(labels, minlength=k)
+    for a in np.argsort(sizes):
+        for b in np.argsort(-sizes):
+            if a != b and sizes[b] >= sizes[a] and sizes[a] > 0 and \
+                    np.linalg.norm(centres[a] - centres[b]) < merge_delta_e:
+                labels[labels == a] = b
+                sizes[b] += sizes[a]
+                sizes[a] = 0
+                break
 
     merged = {}
     for c in range(k):
