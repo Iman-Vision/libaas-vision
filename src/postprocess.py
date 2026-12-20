@@ -49,9 +49,7 @@ def clean_index_mask(index, n_classes, min_area=500):
     return out
 
 
-# Where two garments claim one pixel, the later one wins: a dupatta drapes over the
-# kameez, and shoes sit over the shalwar hem.
-PRIORITY = ["kameez", "shalwar", "dupatta", "footwear"]
+from src.classes import PAINT_ORDER as PRIORITY  # noqa: E402  later garment wins overlaps
 
 
 def resolve_overlaps(masks, classes, shape=None, priority=PRIORITY):

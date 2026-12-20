@@ -23,30 +23,39 @@ import numpy as np
 
 from src.config import load_config
 
-GARMENTS = ["kameez", "shalwar", "dupatta", "footwear"]
+from src.classes import GARMENTS, PAINT_ORDER  # noqa: E402  (re-exported for other modules)
 
-# Words the VLM may use instead of our class names.
+# Words the VLM may use, mapped to our classes (eastern and western garments).
 SYNONYMS = {
-    "kameez": "kameez", "kurta": "kameez", "kurti": "kameez", "shirt": "kameez",
-    "tunic": "kameez", "top": "kameez",
-    "shalwar": "shalwar", "salwar": "shalwar", "trousers": "shalwar", "pants": "shalwar",
-    "pajama": "shalwar", "churidar": "shalwar", "capri": "shalwar",
+    # upper body
+    "kameez": "upper", "kurta": "upper", "kurti": "upper", "tunic": "upper", "shirt": "upper",
+    "tshirt": "upper", "top": "upper", "blouse": "upper", "sweater": "upper",
+    "hoodie": "upper", "jacket": "upper", "coat": "upper", "blazer": "upper", "upper": "upper",
+    # lower body
+    "shalwar": "lower", "salwar": "lower", "trousers": "lower", "trouser": "lower",
+    "pants": "lower", "pajama": "lower", "churidar": "lower", "capri": "lower",
+    "jeans": "lower", "skirt": "lower", "shorts": "lower", "leggings": "lower",
+    "palazzo": "lower", "lower": "lower",
+    # one piece
+    "dress": "dress", "frock": "dress", "gown": "dress", "maxi": "dress", "abaya": "dress",
+    "jumpsuit": "dress",
+    # draped
     "dupatta": "dupatta", "scarf": "dupatta", "shawl": "dupatta", "stole": "dupatta",
-    "chunri": "dupatta",
+    "chunri": "dupatta", "hijab": "dupatta",
+    # feet
     "footwear": "footwear", "shoes": "footwear", "shoe": "footwear", "sandals": "footwear",
     "sandal": "footwear", "khussa": "footwear", "heels": "footwear", "slippers": "footwear",
+    "sneakers": "footwear", "boots": "footwear",
 }
 
-# Paint order for the index mask: later classes overwrite earlier ones where masks
-# overlap (a dupatta drapes over the kameez, shoes sit over the shalwar hem).
-PAINT_ORDER = ["kameez", "shalwar", "dupatta", "footwear"]
-
 PROMPT = (
-    "This photo shows a person wearing a Pakistani outfit. Locate each garment: "
-    "kameez (kurta or long shirt), shalwar (shalwar, trousers or pants), "
-    "dupatta (long scarf or shawl) and footwear. Skip any garment that is not visible. "
+    "This photo shows a person's outfit, which may be eastern (Pakistani) or western. "
+    "Locate each garment: upper (kameez, kurta, shirt, t-shirt, top or jacket), "
+    "lower (shalwar, trousers, jeans, skirt or shorts), dress (a one-piece dress or frock), "
+    "dupatta (dupatta, scarf or shawl) and footwear. Skip any garment that is not visible; "
+    "use dress instead of upper and lower for one-piece garments. "
     "Give one box per garment; if both shoes are visible, give one box covering both. "
-    'Answer only with JSON: [{"label": "kameez", "bbox_2d": [x1, y1, x2, y2]}, ...]'
+    'Answer only with JSON: [{"label": "kurta", "bbox_2d": [x1, y1, x2, y2]}, ...]'
 )
 
 

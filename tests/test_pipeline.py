@@ -14,7 +14,7 @@ import pytest
 from src.config import load_config
 from src.pipeline import Models, run_pipeline
 
-GARMENTS = {"kameez", "shalwar", "dupatta", "footwear"}
+GARMENTS = {"upper", "lower", "dress", "dupatta", "footwear"}
 
 
 def outfit(seed):
@@ -54,7 +54,7 @@ def test_approach_a(i):
     res = run_pipeline(IMAGES[i], "A", models=Models(cfg), image_id=f"synthetic_{i}")
     check_result(res, "A", cfg["classes"])
     names = {g["garment"] for g in res["record"]["garments"]}
-    assert {"kameez", "shalwar"} <= names           # classical split finds both halves
+    assert {"upper", "lower"} <= names           # classical split finds both halves
 
 
 @pytest.fixture(scope="module")

@@ -23,24 +23,24 @@ def test_fill_holes_but_not_open_gaps():
 def test_clean_index_mask_respects_other_classes():
     idx = np.zeros((80, 80), np.uint8)
     idx[10:70, 10:70] = 1        # kameez
-    idx[30:40, 30:40] = 3        # dupatta inside kameez: not a hole to fill
+    idx[30:40, 30:40] = 4        # dupatta inside kameez: not a hole to fill
     idx[45:48, 45:48] = 0        # real hole in kameez
-    idx[2:4, 75:78] = 4          # tiny footwear speck
-    out = pp.clean_index_mask(idx, n_classes=5, min_area=50)
-    assert out[35, 35] == 3      # dupatta kept
+    idx[2:4, 75:78] = 5          # tiny footwear speck
+    out = pp.clean_index_mask(idx, n_classes=6, min_area=50)
+    assert out[35, 35] == 4      # dupatta kept
     assert out[46, 46] == 1      # hole filled
     assert out[3, 76] == 0       # speck removed
 
 
-CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+CLASSES = ["background", "upper", "lower", "dress", "dupatta", "footwear"]
 
 
 def test_resolve_overlaps_priority():
     kameez = np.zeros((20, 20), bool); kameez[:12] = True
     dupatta = np.zeros((20, 20), bool); dupatta[5:8] = True
     shalwar = np.zeros((20, 20), bool); shalwar[10:] = True
-    idx = pp.resolve_overlaps({"dupatta": dupatta, "kameez": kameez, "shalwar": shalwar}, CLASSES)
-    assert idx[6, 0] == 3 and idx[2, 0] == 1 and idx[11, 0] == 2 and idx[15, 0] == 2
+    idx = pp.resolve_overlaps({"dupatta": dupatta, "upper": kameez, "lower": shalwar}, CLASSES)
+    assert idx[6, 0] == 4 and idx[2, 0] == 1 and idx[11, 0] == 2 and idx[15, 0] == 2
 
 
 def test_smooth_edges_removes_jaggies_keeps_regions():
@@ -58,5 +58,5 @@ def test_postprocess_from_dict():
     k[30:33, 40:43] = False                     # hole
     s = np.zeros((100, 100), bool); s[55:95, 30:70] = True
     speck = np.zeros((100, 100), bool); speck[2:4, 2:4] = True
-    out = pp.postprocess({"kameez": k, "shalwar": s, "footwear": speck}, CLASSES, min_area=50)
+    out = pp.postprocess({"upper": k, "lower": s, "footwear": speck}, CLASSES, min_area=50)
     assert out[31, 41] == 1 and out[57, 50] == 2 and out[3, 3] == 0

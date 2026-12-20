@@ -19,7 +19,7 @@ from torch.utils.data import Dataset
 
 from src.preprocess import bilateral, clahe_lab
 
-CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+from src.classes import CLASSES  # noqa: E402
 INPUT_SIZE = (384, 256)          # (height, width): portrait, divisible by 16
 
 
@@ -182,7 +182,8 @@ class OutfitDataset(Dataset):
     teacher's mask otherwise.
     """
 
-    def __init__(self, split_file, image_dir, mask_dir, train=False, size=INPUT_SIZE):
+    def __init__(self, split_file, image_dir, mask_dir, train=False, size=INPUT_SIZE,
+                 cache=True):
         names = Path(split_file).read_text(encoding="utf-8").split()
         self.image_dir = Path(image_dir)
         dirs = [mask_dir] if isinstance(mask_dir, (str, Path)) else list(mask_dir)
@@ -199,6 +200,7 @@ class OutfitDataset(Dataset):
         if missing:
             print(f"OutfitDataset: {missing} images in {Path(split_file).name} have no mask, skipped")
         self.train, self.size = train, size
+        self.use_cache = cache          # keep decoded images in RAM (small datasets only)
         self.cache = {}
 
     def __len__(self):
@@ -215,6 +217,8 @@ class OutfitDataset(Dataset):
                                   interpolation=cv2.INTER_NEAREST)
             img = enhance_for_model(img)
             img, mask, _ = letterbox(img, mask, self.size)
+            if not self.use_cache:
+                return img, mask
             self.cache[name] = (img, mask)
         return self.cache[name]
 
@@ -227,11 +231,14 @@ class OutfitDataset(Dataset):
         return to_tensor(img), torch.from_numpy(np.ascontiguousarray(mask)).long()
 
 
-def class_pixel_counts(dataset, n_classes=len(CLASSES)):
-    """Pixel count per class over a dataset (used for loss weights)."""
+def class_pixel_counts(dataset, n_classes=len(CLASSES), max_items=400, seed=0):
+    """Pixel count per class (used for loss weights), from up to `max_items` samples."""
     counts = np.zeros(n_classes, np.int64)
-    for i in range(len(dataset)):
-        _, mask = dataset[i]
+    idx = np.arange(len(dataset))
+    if len(idx) > max_items:
+        idx = np.random.default_rng(seed).choice(idx, max_items, replace=False)
+    for i in idx:
+        _, mask = dataset[int(i)]
         counts += np.bincount(mask.numpy().ravel(), minlength=n_classes)[:n_classes]
     return counts
 

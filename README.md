@@ -1,3 +1,129 @@
-# libaas-vision
+# libaas-vision: Outfit Decomposer
 
-Pakistani Outfit Decomposer: AIL-304 Computer Vision Lab project.
+AIL-304 Computer Vision Lab project (BS AI 7). Team: Syeda Rimsha Ahmed Zaidi, Alishba Tahir,
+Iman Imran. Instructor: Amna Iftikhar.
+
+Give it a photo of a person, in an eastern (Pakistani) or western outfit. It finds each garment
+(**upper, lower, dress, dupatta/scarf, footwear**), then reports each piece's main colours, its type
+and pattern, and whether the outfit is **Eastern, Western or Fusion**. Output: a coloured mask
+overlay, a crop of each garment, colour swatches and a JSON record.
+
+**Why:** public clothing models are trained on western datasets. They have no dupatta class (the
+closest, "scarf", scores 0.29 IoU) and mistake a long kameez for a dress. Online stores and resale
+apps that sell Pakistani clothing still tag products by hand. This project turns a photo into
+catalogue data for both eastern and western clothing.
+
+## How it works
+
+```
+photo -> pre-process -> segment (A, B or C) -> clean masks -> colours, type, style -> overlay + JSON
+```
+
+| Stage | File | What it does |
+|---|---|---|
+| Pre-processing | `src/preprocess.py` | Resize, bilateral filter, CLAHE on the LAB L channel, person detection |
+| Segmentation A | `src/seg_classical.py` | Classical baseline: GrabCut, Canny edges + body proportions, LAB k-means, morphology |
+| Segmentation B | `src/seg_unet.py` | **Our U-Net, trained from scratch** (the student) |
+| Segmentation C | `src/seg_vlm_sam.py` | Qwen3-VL + SAM, pretrained (the teacher, GPU only) |
+| Post-processing | `src/postprocess.py` | Remove blobs, fill holes, resolve overlaps, smooth edges |
+| Attributes | `src/attributes.py`, `src/garment_classifier.py`, `src/gradcam.py` | LAB k-means colours; **our CNN** for type/pattern (vs HOG + SVM); Grad-CAM |
+| Output | `src/output.py`, `src/pipeline.py` | Overlay, crops, JSON; `run_pipeline(image, approach)` |
+| Evaluation | `src/evaluate.py` | IoU per class, mIoU, pixel accuracy, type accuracy/F1, colour agreement, FPS |
+| Demo | `app/app.py` | Gradio app: upload or webcam, approach selector, face blur |
+
+### Teacher–student training
+
+Our own model (B) learns from a large pretrained model (C):
+
+1. **Teacher:** Qwen3-VL finds a box per garment and SAM cuts out its mask. It's accurate, but
+   large and slow.
+2. The teacher labels our outfit photos (`src/label_assist.py`). Test masks are corrected by hand.
+3. **Student:** our U-Net is trained from random weights on those labels plus the public ATR
+   dataset (17,706 photos, mostly western). It's small enough for a laptop webcam.
+
+All three approaches are compared on the same test images. A is the no-learning baseline and C is
+the upper reference.
+
+## Garment classes
+
+| Index | Class | Eastern | Western |
+|---|---|---|---|
+| 0 | background | | |
+| 1 | upper | kameez, kurta | shirt, t-shirt, top, jacket |
+| 2 | lower | shalwar, churidar | trousers, jeans, skirt, shorts |
+| 3 | dress | frock, maxi | dress |
+| 4 | dupatta | dupatta, shawl | scarf, stole |
+| 5 | footwear | khussa, sandals | shoes, heels |
+
+## Setup
+
+Python 3.10+.
+
+```bash
+git clone https://github.com/Iman-Vision/libaas-vision.git
+cd libaas-vision
+pip install -r requirements.txt
+```
+
+By default, data and weights paths point at the shared Google Drive folder, which is what
+Colab uses. To run on a laptop, copy `configs/local.example.yaml` to `configs/local.yaml`
+(it's ignored by git) and set `drive_root` to a local folder.
+
+## Train (Colab, T4 GPU)
+
+Open `notebooks/01_train_on_colab.ipynb` in Colab and run all cells. It downloads the public data,
+trains our U-Net student and our garment classifier from scratch, evaluates them and saves the
+weights to Drive (about 1.5–2 hours). To run the steps one at a time:
+
+```bash
+python -m src.download_atr                 # ATR people photos with garment masks
+python -m src.download_fpi                 # Fashion Product Images (classifier data)
+python -m src.train_unet --data both       # our U-Net student
+python -m src.train_classifier             # our garment CNN + HOG + SVM baseline
+```
+
+With our own outfit photos, add these steps first:
+
+```bash
+python -m src.label_assist                 # teacher labels every photo (GPU)
+python -m src.make_splits --masks <drive>/data/prelabels/masks   # brand-aware 70/15/15
+python -m src.export_masks coco --src corrected.json             # hand-corrected test masks
+```
+
+## Run
+
+```bash
+python -m src.pipeline photo.jpg --approach A      # A classical, B our U-Net, C teacher
+python -m app.app                                  # demo app (add --share on Colab)
+python -m src.evaluate seg --data atr --approach A B
+python -m src.evaluate speed --data atr --approach A B --device cpu
+```
+
+Tests: `python -m pytest -q`
+
+## Data
+
+| Dataset | Use | Size | Source | Licence |
+|---|---|---|---|---|
+| Own outfit photos | Main eastern dataset; test set hand-checked | 150–300 photos | Team photos + public brand pages | Research only, not redistributed |
+| ATR human parsing | Student training data (mostly western) | 17,706 photos | `mattmdjaga/human_parsing_dataset` (Hugging Face) | Research only |
+| Fashion Product Images (small) | Garment type/pattern classifier | 44,072 photos (clothing and footwear types used) | `ashraq/fashion-product-images-small` (Hugging Face) | Kaggle dataset licence |
+
+Images, masks and weights live on Google Drive, never in git. The repo holds only
+`data/metadata.csv`, the split lists in `data/splits/` and the download scripts.
+
+## Ethics
+
+- **Privacy:** photos are used for research only. Faces are blurred by default in the app, and
+  webcam frames are never stored.
+- **Bias:** public models favour western clothing and lighter skin tones. Per-class results expose
+  this, and our eastern photos partly correct it.
+- **Licensing:** brand photos and ATR are research-only and are not redistributed.
+- **Misuse:** the system describes clothes, not people. It is not for surveillance or identity
+  tracking.
+
+## Links
+
+This project is a module of the team's FYP on interpretable outfit recommendation, and the
+overlap is declared in the report. Project plan: `01-project-plan.md`. Task list:
+`02-task-checklist.md`.

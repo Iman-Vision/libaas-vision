@@ -1,7 +1,7 @@
 """Convert hand-corrected labelling exports into PNG index masks.
 
 Output: one single-channel PNG per image, pixel value = class index from the config
-(0 background, 1 kameez, 2 shalwar, 3 dupatta, 4 footwear).
+(0 background, 1 upper, 2 lower, 3 dress, 4 dupatta, 5 footwear; see src/classes.py).
 
 Supported inputs:
   * COCO JSON (CVAT "COCO 1.0" or Roboflow "COCO Segmentation"): polygons or RLE

@@ -7,6 +7,8 @@ it is scored against hand-checked masks only (src.evaluate).
 Usage (Colab T4, or a laptop CPU with configs/local.yaml):
     python -m src.train_unet --epochs 150 --batch 8
     python -m src.train_unet --hand-only        # ignore teacher masks
+    python -m src.train_unet --data atr         # public ATR photos only (western)
+    python -m src.train_unet --data both        # ATR + our outfit photos (recommended)
 The best checkpoint (by validation mIoU) goes to the weights path in the config
 (Drive, never git); the per-epoch history goes to results/unet_history.csv.
 """
@@ -18,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader, Subset
 
 from src.config import REPO_ROOT, load_config
 from src.seg_unet import (CLASSES, OutfitDataset, SegLoss, UNet, class_pixel_counts,
@@ -128,13 +130,36 @@ def main():
     parser.add_argument("--out", default=cfg["models"]["unet_weights"])
     parser.add_argument("--hand-only", action="store_true",
                         help="train only on hand-corrected masks, not teacher labels")
+    parser.add_argument("--data", default="both", choices=["outfits", "atr", "both"],
+                        help="our outfit photos, the public ATR set, or both")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="use at most N training images (quick runs on a CPU)")
     args = parser.parse_args()
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
-    images = cfg["paths"]["raw_images"]
-    masks = [cfg["paths"]["masks"]] + ([] if args.hand_only else [cfg["paths"]["teacher_masks"]])
-    train_ds = OutfitDataset(splits / "train.txt", images, masks, train=True)
-    val_ds = OutfitDataset(splits / "val.txt", images, masks, train=False)
+    train_parts, val_parts = [], []
+    if args.data in ("outfits", "both"):
+        images = cfg["paths"]["raw_images"]
+        masks = [cfg["paths"]["masks"]] + ([] if args.hand_only else [cfg["paths"]["teacher_masks"]])
+        if (splits / "train.txt").exists():
+            train_parts.append(OutfitDataset(splits / "train.txt", images, masks, train=True))
+            val_parts.append(OutfitDataset(splits / "val.txt", images, masks))
+        elif args.data == "outfits":
+            raise SystemExit("No data/splits/train.txt yet: run src.make_splits first")
+        else:
+            print("No outfit splits yet; training on ATR only")
+    if args.data in ("atr", "both"):
+        atr = Path(cfg["paths"]["atr"])
+        train_parts.append(OutfitDataset(splits / "atr" / "train.txt", atr / "images",
+                                         atr / "masks", train=True, cache=False))
+        val_parts.append(OutfitDataset(splits / "atr" / "val.txt", atr / "images",
+                                       atr / "masks", cache=False))
+    train_ds = train_parts[0] if len(train_parts) == 1 else ConcatDataset(train_parts)
+    val_ds = val_parts[0] if len(val_parts) == 1 else ConcatDataset(val_parts)
+    if args.limit:
+        rng = np.random.default_rng(0)
+        train_ds = Subset(train_ds, rng.permutation(len(train_ds))[:args.limit].tolist())
+        val_ds = Subset(val_ds, rng.permutation(len(val_ds))[:max(50, args.limit // 8)].tolist())
     print(f"train {len(train_ds)} images, val {len(val_ds)} images")
     train(train_ds, val_ds, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr,
           base=args.base, workers=args.workers,

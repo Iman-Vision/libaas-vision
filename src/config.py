@@ -1,5 +1,6 @@
 """Load configs/default.yaml and resolve ${section.key} placeholders."""
 
+import os
 import re
 from pathlib import Path
 
@@ -47,6 +48,8 @@ def load_config(path=DEFAULT_CONFIG, local=LOCAL_CONFIG):
     the defaults, e.g. to point paths at a local folder instead of Google Drive."""
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    if os.environ.get("LIBAAS_IGNORE_LOCAL_CONFIG"):
+        local = None
     if local and Path(local).exists():
         with open(local, encoding="utf-8") as f:
             cfg = _merge(cfg, yaml.safe_load(f))
