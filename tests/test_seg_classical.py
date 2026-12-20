@@ -1,0 +1,42 @@
+import numpy as np
+
+from src import seg_classical as sc
+
+H, W = 400, 240
+# Synthetic outfit on a grey backdrop: rows are fractions of the image height.
+TOP, HEM, ANKLE, BOTTOM = 40, 230, 360, 385      # head..hem, hem..ankle, ankle..feet
+X1, X2 = 70, 170
+
+
+def synthetic_outfit(with_dupatta=True):
+    rng = np.random.default_rng(0)
+    img = np.full((H, W, 3), (150, 150, 150), np.uint8)
+    img[TOP:HEM, X1:X2] = (40, 40, 200)            # red kameez (BGR)
+    if with_dupatta:
+        img[TOP + 10:TOP + 60, X1:X2] = (200, 120, 30)   # blue dupatta over shoulders
+    img[HEM:ANKLE, X1 + 15:X2 - 15] = (235, 235, 235)    # white shalwar
+    img[ANKLE:BOTTOM, X1 + 10:X2 - 10] = (20, 20, 20)    # black shoes
+    noise = rng.normal(0, 4, img.shape)
+    return np.clip(img + noise, 0, 255).astype(np.uint8)
+
+
+def iou(a, b):
+    return (a & b).sum() / max((a | b).sum(), 1)
+
+
+def truth_person():
+    m = np.zeros((H, W), bool)
+    m[TOP:HEM, X1:X2] = True
+    m[HEM:ANKLE, X1 + 15:X2 - 15] = True
+    m[ANKLE:BOTTOM, X1 + 10:X2 - 10] = True
+    return m
+
+
+def test_grabcut_finds_person():
+    fg = sc.grabcut_person(synthetic_outfit(), box=(55, 25, 185, 395))
+    assert iou(fg, truth_person()) > 0.85
+
+
+def test_grabcut_without_box():
+    fg = sc.grabcut_person(synthetic_outfit())
+    assert iou(fg, truth_person()) > 0.8
