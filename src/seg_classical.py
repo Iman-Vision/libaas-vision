@@ -9,7 +9,9 @@
 
 Limitation: rules cannot tell a one-piece dress from a top and skirt of the same colour,
 so approach A never predicts the `dress` class.
-4. Morphological opening and closing clean each garment mask.
+4. Skin (face, arms, legs) is removed with a YCrCb colour threshold, since GrabCut keeps
+   the whole person but only clothing counts as a garment.
+5. Morphological opening and closing clean each garment mask.
 
 Entry point: segment(image, box) -> (index mask, info).
 """
@@ -185,6 +187,16 @@ def separate_dupatta(image, upper, rows, k=3, band=0.15, min_dist=20.0, min_shar
     return upper & ~dupatta, dupatta
 
 
+def skin_mask(image, cr=(135, 180), cb=(85, 135), kernel=5):
+    """Skin pixels by the classic YCrCb threshold (Chai and Ngan, 1999), smoothed by an
+    opening so isolated skin-coloured fabric pixels are not removed."""
+    ycrcb = cv2.cvtColor(image, cv2.COLOR_BGR2YCrCb)
+    m = ((ycrcb[..., 1] >= cr[0]) & (ycrcb[..., 1] <= cr[1]) &
+         (ycrcb[..., 2] >= cb[0]) & (ycrcb[..., 2] <= cb[1])).astype(np.uint8)
+    se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel, kernel))
+    return cv2.morphologyEx(m, cv2.MORPH_OPEN, se).astype(bool)
+
+
 def clean(mask, kernel=5):
     """Morphological opening (drop specks) then closing (fill small gaps)."""
     se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel, kernel))
@@ -195,7 +207,7 @@ def clean(mask, kernel=5):
 
 
 
-def segment(image, box=None, classes=CLASSES, kernel=5):
+def segment(image, box=None, classes=CLASSES, kernel=5, remove_skin=True, max_skin_share=0.6):
     """Run approach A on a BGR image.
 
     Returns (index mask uint8 of the image size, info dict with the person mask and
@@ -205,6 +217,13 @@ def segment(image, box=None, classes=CLASSES, kernel=5):
     parts, rows = split_body(image, fg)
     upper, dupatta = separate_dupatta(image, parts["upper"], rows)
     parts["upper"], parts["dupatta"] = upper, dupatta
+    if remove_skin:
+        skin = skin_mask(image)
+        for g, m in parts.items():
+            # a garment that is mostly "skin-coloured" is probably a beige/peach garment,
+            # not skin: keep it whole
+            if m.any() and (m & skin).sum() / m.sum() < max_skin_share:
+                parts[g] = m & ~skin
 
     index = np.zeros(image.shape[:2], np.uint8)
     for garment in PAINT_ORDER:
