@@ -93,3 +93,21 @@ def test_segment_end_to_end():
     assert index[TOP + 52, 120] == 4             # dupatta (below the head band)
     assert index[300, 120] == 2                  # shalwar
     assert index[375, 120] == 5                  # footwear
+
+
+def test_skin_mask_finds_skin_not_garments():
+    img = np.zeros((20, 30, 3), np.uint8)
+    img[:, :10] = (120, 150, 210)     # skin tone (BGR)
+    img[:, 10:20] = (40, 40, 200)     # red fabric
+    img[:, 20:] = (200, 120, 30)      # blue fabric
+    m = sc.skin_mask(img)
+    assert m[10, 5] and not m[10, 15] and not m[10, 25]
+
+
+def test_beige_garment_is_not_removed_as_skin():
+    img = np.full((H, W, 3), (150, 150, 150), np.uint8)
+    img[TOP:HEM, X1:X2] = (120, 150, 210)                   # peach kameez (skin-like colour)
+    img[HEM:ANKLE, X1 + 15:X2 - 15] = (235, 235, 235)
+    img[ANKLE:BOTTOM, X1 + 10:X2 - 10] = (20, 20, 20)
+    index, _ = sc.segment(img, box=(55, 25, 185, 395))
+    assert index[180, 120] == 1                              # still upper

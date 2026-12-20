@@ -151,9 +151,22 @@ _Fill in from `results/` after running `notebooks/01_train_on_colab.ipynb`._
 
 ### 5.1 Segmentation (test set)
 
-| Approach | mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
-|---|---|---|---|---|---|---|---|
-| A classical | | | | | | | |
+ATR test split (first 200 of the 1,772 test images; mIoU is over all 6 classes including
+background, garment mIoU over the 5 garment classes):
+
+| Approach | mIoU | Garment mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
+|---|---|---|---|---|---|---|---|---|
+| A classical, no skin removal | 0.245 | 0.133 | 0.772 | 0.262 | 0.216 | 0.000 | 0.014 | 0.175 |
+| A classical, with skin removal | 0.254 | 0.137 | 0.807 | 0.273 | 0.237 | 0.000 | 0.016 | 0.161 |
+| B our U-Net | | | | | | | | |
+| C teacher | | | | | | | | |
+
+**Approach A:** The first run showed that GrabCut keeps the whole person, while ATR counts skin
+(face, arms, legs) as background. We added a classic YCrCb skin threshold (keeping any garment that
+is mostly skin-coloured, so beige and peach clothes survive). This raised pixel accuracy from 0.772
+to 0.807 and improved the upper and lower classes. The rules approach stays limited, though: it
+cannot predict `dress` at all (IoU 0), and colour-based dupatta detection rarely matches ATR's
+narrow scarves (IoU 0.016). This motivates the learned student model.
 | B our U-Net | | | | | | | |
 | C teacher | | | | | | | |
 
@@ -175,7 +188,18 @@ _Fill in from `results/` after running `notebooks/01_train_on_colab.ipynb`._
 
 ### 5.4 Failure analysis
 
-Group the bad cases by cause, with example images from `results/failures/`:
+Approach A, worst and best ATR test images (`results/failures/A_worst_atr.png`,
+`results/failures/A_best_atr.png`):
+
+- **Dresses (worst cases, mIoU around 0.10):** every one-piece dress is split into upper and lower
+  at the strongest edge, because rules cannot tell a dress from a top and skirt.
+- **GrabCut leaking into the background:** when the backdrop is close in colour to the
+  clothes (a door or wall), the whole person box is kept and the backdrop is labelled as clothing.
+- **Textured backgrounds:** grass and foliage next to the legs are absorbed into the lower garment.
+- **Best cases (mIoU 0.64–0.77):** a separate top and bottom in contrasting colours, against a plain
+  or distant background, where the hem row is clear.
+
+Still to check for B and C, grouping the bad cases by cause:
 
 - dupatta draped over the kameez in the same colour
 - similar colours between garments

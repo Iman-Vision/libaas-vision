@@ -1,0 +1,2 @@
+approach,data,split,images,miou,miou_garments,pixel_accuracy,iou_background,iou_upper,iou_lower,iou_dress,iou_dupatta,iou_footwear
+A,atr,test,200,0.2543,0.1374,0.8068,0.8383,0.2733,0.2373,0.0,0.0158,0.1609
