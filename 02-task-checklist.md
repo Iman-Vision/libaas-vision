@@ -90,7 +90,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 36. Grad-CAM heatmaps for our CNN (own implementation) → `feat(attr): add Grad-CAM heatmaps`
 
 **Branch `feat/output`**
-- [ ] 37. Coloured overlay, per-piece crops, JSON record per outfit → `feat(output): add overlay, crops and JSON record`
+- [x] 37. Coloured overlay, per-piece crops, JSON record per outfit → `feat(output): add overlay, crops and JSON record`
 - [ ] 38. `src/pipeline.py` with `run_pipeline(image, approach)` → `feat(pipeline): wire all stages into run_pipeline`
 - [ ] 39. Smoke test on 5 images for A and B in `tests/test_pipeline.py` → `test(pipeline): add smoke test for approaches A and B`
 
