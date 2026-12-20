@@ -16,20 +16,20 @@ catalogue data for both eastern and western clothing.
 ## How it works
 
 ```
-photo -> pre-process -> segment (A, B or C) -> clean masks -> colours, type, style -> overlay + JSON
+photo -> pre-process -> our U-Net -> clean masks -> colours, type, style -> overlay + JSON -> Style Studio
 ```
 
 | Stage | File | What it does |
 |---|---|---|
 | Pre-processing | `src/preprocess.py` | Resize, bilateral filter, CLAHE on the LAB L channel, person detection |
-| Segmentation A | `src/seg_classical.py` | Classical baseline: GrabCut, Canny edges + body proportions, LAB k-means, morphology |
-| Segmentation B | `src/seg_unet.py` | **Our U-Net, trained from scratch** (the student) |
-| Segmentation C | `src/seg_vlm_sam.py` | Qwen3-VL + SAM, pretrained (the teacher, GPU only) |
+| **Segmentation (our model)** | `src/seg_unet.py` | **Our U-Net, trained from scratch** (the student) |
+| Label source | `src/label_assist.py`, `src/seg_vlm_sam.py` | Qwen3-VL + SAM teacher: labels training photos; comparison row in results |
+| Baseline | `src/seg_classical.py` | Classical pipeline (GrabCut, Canny, LAB k-means, morphology): comparison row in results |
 | Post-processing | `src/postprocess.py` | Remove blobs, fill holes, resolve overlaps, smooth edges |
 | Attributes | `src/attributes.py`, `src/garment_classifier.py`, `src/gradcam.py` | LAB k-means colours; **our CNN** for type/pattern (vs HOG + SVM); Grad-CAM |
 | Output | `src/output.py`, `src/pipeline.py` | Overlay, crops, JSON; `run_pipeline(image, approach)` |
 | Evaluation | `src/evaluate.py` | IoU per class, mIoU, pixel accuracy, type accuracy/F1, colour agreement, FPS |
-| Demo | `app/app.py` | Gradio app: upload or webcam, approach selector, face blur |
+| Demo | `app/app.py` | Gradio app: upload or webcam, our model, face blur |
 | Style Studio | `src/recolor.py`, `src/harmony.py`, `src/shop.py` | Texture-preserving recolouring, explainable colour-harmony advice, shop-the-look visual search |
 
 ### Teacher–student training
@@ -42,8 +42,8 @@ Our own model (B) learns from a large pretrained model (C):
 3. **Student:** our U-Net is trained from random weights on those labels plus the public ATR
    dataset (17,706 photos, mostly western). It's small enough for a laptop webcam.
 
-All three approaches are compared on the same test images. A is the no-learning baseline and C is
-the upper reference.
+The delivered system is our U-Net only. For the evaluation, it is compared on the same test images
+with the classical baseline (no learning) and the VLM teacher (upper reference).
 
 ## Garment classes
 
