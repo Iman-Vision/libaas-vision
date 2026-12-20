@@ -71,6 +71,7 @@ def test_evaluate_attributes_colour_only(tmp_path):
     labels = {"o.png": {"kameez": {"type": "kurta", "pattern": "solid", "colour": "red"},
                         "shalwar": {"type": None, "pattern": None, "colour": "white"}}}
     cfg = load_config()
+    cfg["models"]["classifier_weights"] = str(tmp_path / "none.pt")   # no classifier
     rows = ev.evaluate_attributes("A", labels, tmp_path, Models(cfg), cfg)
     colour = [r for r in rows if r["task"] == "colour"][0]
     assert colour["accuracy"] == 1.0 and colour["n"] == 2

@@ -58,6 +58,19 @@ def cnn_predict(model, loader, device):
     return out
 
 
+def cap_per_type(items, max_per_type, seed=0):
+    """Keep at most `max_per_type` images of each type (balances classes, saves time)."""
+    if not max_per_type:
+        return items
+    rng = np.random.default_rng(seed)
+    out = []
+    for t in sorted({i[1] for i in items}):
+        group = [i for i in items if i[1] == t]
+        keep = rng.permutation(len(group))[:max_per_type]
+        out += [group[k] for k in sorted(keep)]
+    return out
+
+
 def train_cnn(train_items, val_items, out_path, epochs=30, batch=64, lr=2e-3, base=32,
               device=None, workers=2, pattern_weight=0.5, seed=42):
     torch.manual_seed(seed)
@@ -116,11 +129,13 @@ def main():
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--svm-max", type=int, default=6000,
                         help="max training images for the SVM (HOG features are large)")
+    parser.add_argument("--max-per-type", type=int, default=2500,
+                        help="cap images per type (0 = no cap)")
     parser.add_argument("--out", default=cfg["models"]["classifier_weights"])
     args = parser.parse_args()
 
     fpi = Path(args.fpi)
-    items = read_styles(fpi / "styles.csv", fpi / "images")
+    items = cap_per_type(read_styles(fpi / "styles.csv", fpi / "images"), args.max_per_type)
     train_items, val_items, test_items = split_items(items)
     print(f"{len(items)} usable images: train {len(train_items)}, val {len(val_items)}, "
           f"test {len(test_items)}")
