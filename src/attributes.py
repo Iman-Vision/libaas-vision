@@ -3,7 +3,12 @@
 1. Dominant colours: k-means in CIE LAB over the garment's pixels, each cluster mapped
    to the nearest named colour (names follow the Fashion Product Images `baseColour`
    labels, so the attribute stage can be checked against them).
+2. Type and pattern: our own CNN (src/garment_classifier.py, trained from scratch).
+3. Qwen3-VL zero-shot tags for the same labels, used only for comparison with our CNN.
 """
+
+import json
+import re
 
 import cv2
 import numpy as np
@@ -81,3 +86,49 @@ def garment_colours(image, index, classes, k=3):
     """Dominant colours for every garment present in an index mask."""
     return {g: dominant_colours(image, index == i, k=k)
             for i, g in enumerate(classes) if i > 0 and (index == i).any()}
+
+
+# ---------------------------------------------------------------------------
+# Qwen3-VL zero-shot tags (comparison only; pretrained, not our model)
+# ---------------------------------------------------------------------------
+
+def vlm_tag_prompt(garment):
+    from src.garment_classifier import PATTERNS, TYPE_GROUPS
+    types = list(TYPE_GROUPS.get(garment, {})) or ["unknown"]
+    return (f"This image shows the {garment} from a Pakistani outfit. "
+            f"Choose its type from: {', '.join(types)}. "
+            f"Choose its pattern from: {', '.join(PATTERNS)}. "
+            'Answer only with JSON: {"type": "...", "pattern": "..."}')
+
+
+def parse_vlm_tags(text, garment):
+    """Parse the VLM answer; labels outside the allowed lists become None."""
+    from src.garment_classifier import PATTERNS, TYPE_GROUPS
+    match = re.search(r"\{.*?\}", text, flags=re.S)
+    data = {}
+    if match:
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            data = {}
+    types = TYPE_GROUPS.get(garment, {})
+
+    def pick(value, allowed):
+        v = str(value or "").strip().lower()
+        for a in allowed:
+            if v == a.lower():
+                return a
+        for a in allowed:                    # e.g. "kurta" matches "kurta" in "a kurta"
+            if any(part and part in v for part in a.lower().split("/")):
+                return a
+        return None
+
+    return {"type": pick(data.get("type"), types), "pattern": pick(data.get("pattern"), PATTERNS)}
+
+
+def vlm_tags(boxer, crop_bgr, garment):
+    """Zero-shot type/pattern for one garment crop with a loaded
+    src.label_assist.GarmentBoxer (Qwen3-VL)."""
+    rgb = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB)
+    answer = boxer.raw_answer(rgb, prompt=vlm_tag_prompt(garment), max_new_tokens=64)
+    return parse_vlm_tags(answer, garment)

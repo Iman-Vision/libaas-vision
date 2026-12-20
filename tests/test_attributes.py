@@ -38,3 +38,16 @@ def test_garment_colours():
     out = at.garment_colours(img, idx, CLASSES)
     assert set(out) == {"kameez", "shalwar"}
     assert out["kameez"][0]["name"] == "Black" and out["shalwar"][0]["name"] == "White"
+
+
+def test_vlm_prompt_lists_only_that_garments_types():
+    prompt = at.vlm_tag_prompt("footwear")
+    assert "heels" in prompt and "kurta" not in prompt
+
+
+def test_parse_vlm_tags():
+    assert at.parse_vlm_tags('```json\n{"type": "Kurta", "pattern": "Printed"}\n```', "kameez") == \
+        {"type": "kurta", "pattern": "printed"}
+    assert at.parse_vlm_tags('{"type": "leggings", "pattern": "plain"}', "shalwar") == \
+        {"type": "churidar/leggings", "pattern": None}
+    assert at.parse_vlm_tags("I am not sure", "dupatta") == {"type": None, "pattern": None}
