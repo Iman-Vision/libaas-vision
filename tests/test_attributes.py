@@ -10,6 +10,15 @@ def test_name_colour_basic():
     assert at.name_colour((120, 20, 35)) == "Maroon"
     assert at.name_colour((250, 250, 250)) == "White"
     assert at.name_colour((210, 165, 35)) == "Mustard"
+    assert at.name_colour((30, 118, 200)) == "Blue"
+
+
+def test_noisy_flat_colour_gives_one_name():
+    rng = np.random.default_rng(0)
+    img = np.clip(np.full((60, 60, 3), (200, 118, 30), float) + rng.normal(0, 4, (60, 60, 3)),
+                  0, 255).astype(np.uint8)
+    cols = at.dominant_colours(img, np.ones((60, 60), bool))
+    assert len(cols) == 1 and cols[0]["name"] == "Blue"
 
 
 def test_dominant_colours_shares():
