@@ -16,7 +16,8 @@ def test_ui_builds():
 
 
 def test_process_returns_all_outputs():
-    overlay, crops, heatmaps, swatches, record = app.process(rgb_outfit(), "A", blur=True)
+    overlay, crops, heatmaps, swatches, catalogue, record = app.process(rgb_outfit(), "A", blur=True)
+    assert "piece" in catalogue and "Colours:" in catalogue
     assert overlay.shape == rgb_outfit().shape and overlay.dtype == np.uint8
     names = {name for _, name in crops}
     assert {"kameez", "shalwar"} <= names

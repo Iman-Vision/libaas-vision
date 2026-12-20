@@ -110,3 +110,26 @@ def to_json(record, path=None):
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
     return text
+
+
+def catalogue_entry(record):
+    """Readable product listing from an outfit record, e.g.
+    'Eastern outfit, 3 pieces: Maroon kameez (kurta, printed); Cream shalwar; Gold dupatta.
+     Colours: Maroon, Gold, Cream.'"""
+    garments = record.get("garments", [])
+    if not garments:
+        return "No garments found."
+    pieces, colours = [], []
+    for g in garments:
+        cols = [c["name"] for c in g.get("colours", [])]
+        colours += [c for c in cols if c not in colours]
+        text = f'{cols[0]} {g.get("label", g["garment"])}' if cols else g.get("label", g["garment"])
+        details = [d for d in (g.get("type"), g.get("pattern")) if d]
+        if details:
+            text += f' ({", ".join(details)})'
+        pieces.append(text)
+    style = record.get("style")
+    n_clothes = sum(g["garment"] != "footwear" for g in garments)
+    head = f"{style} outfit" if style else "Outfit"
+    return (f"{head}, {n_clothes}-piece: " + "; ".join(pieces) + ". "
+            f"Colours: {', '.join(colours)}.")

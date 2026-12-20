@@ -15,7 +15,7 @@ import cv2
 import gradio as gr
 
 from src.config import load_config
-from src.output import legend
+from src.output import catalogue_entry, legend
 from src.pipeline import APPROACHES, Models, run_pipeline
 
 CFG = load_config()
@@ -88,7 +88,7 @@ def process(image_rgb, approach, blur=True, show_gradcam=False):
     crops = [(to_rgb(c), labels.get(g, g)) for g, c in result["crops"].items()]
     heatmaps = [(to_rgb(h), labels.get(g, g)) for g, h in result["heatmaps"].items()]
     return (to_rgb(result["overlay"]), crops, heatmaps, swatches_html(result["record"]),
-            result["record"])
+            catalogue_entry(result["record"]), result["record"])
 
 
 def build_ui():
@@ -107,13 +107,15 @@ def build_ui():
                          height=130)
             with gr.Column():
                 overlay = gr.Image(type="numpy", label="Garment masks", format="png")
+                catalogue = gr.Textbox(label="Catalogue entry (ready for a product listing)",
+                                       lines=3, interactive=False)
                 swatches = gr.HTML(label="Colours and type")
         with gr.Row():
             crops = gr.Gallery(label="Garment crops", columns=4, height=260)
             heatmaps = gr.Gallery(label="Grad-CAM", columns=4, height=260)
         record = gr.JSON(label="Outfit record (JSON)")
         run.click(process, inputs=[image, approach, blur, gradcam],
-                  outputs=[overlay, crops, heatmaps, swatches, record])
+                  outputs=[overlay, crops, heatmaps, swatches, catalogue, record])
     return demo
 
 
