@@ -1,0 +1,61 @@
+# Data: images and masks live in shared Google Drive, never in git
+data/raw/
+data/masks/
+data/fashion_product_images/
+*.jpg
+*.jpeg
+*.png
+*.webp
+!results/**/*.png
+!report/**/*.png
+!report/**/*.jpg
+
+# Model weights and checkpoints
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.onnx
+*.bin
+checkpoints/
+weights/
+
+# Experiment tracking
+wandb/
+runs/
+mlruns/
+
+# Webcam captures (never stored)
+captures/
+webcam/
+
+# Archives
+*.zip
+*.tar
+*.tar.gz
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local assistant instructions (not shared)
+CLAUDE.md
