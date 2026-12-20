@@ -81,7 +81,7 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 
 **Branch `feat/postprocess`**
 - [x] 31. Remove small blobs, fill holes → `feat(post): remove blobs and fill holes`
-- [ ] 32. Resolve overlaps, smooth edges → `feat(post): resolve overlaps and smooth edges`
+- [x] 32. Resolve overlaps, smooth edges → `feat(post): resolve overlaps and smooth edges`
 
 **Branch `feat/attributes`**
 - [ ] 33. Dominant colours per piece (LAB k-means) mapped to names → `feat(attr): extract dominant colours per garment`

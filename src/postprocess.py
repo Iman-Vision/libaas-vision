@@ -1,4 +1,12 @@
-"""Post-processing of garment masks: remove small blobs and fill holes."""
+"""Post-processing of garment masks.
+
+1. Remove small blobs and fill holes, per class.
+2. Resolve overlaps between per-garment masks (approaches that predict each garment
+   separately can claim the same pixel twice).
+3. Smooth jagged edges by a blurred per-class vote.
+
+Entry point: postprocess(masks_or_index, classes) -> clean uint8 index mask.
+"""
 
 import cv2
 import numpy as np
@@ -39,3 +47,40 @@ def clean_index_mask(index, n_classes, min_area=500):
         filled = fill_holes(kept)
         out[filled & (out == 0)] = c
     return out
+
+
+# Where two garments claim one pixel, the later one wins: a dupatta drapes over the
+# kameez, and shoes sit over the shalwar hem.
+PRIORITY = ["kameez", "shalwar", "dupatta", "footwear"]
+
+
+def resolve_overlaps(masks, classes, shape=None, priority=PRIORITY):
+    """Combine {garment: bool mask} into one index mask, later priority wins."""
+    if shape is None:
+        shape = next(iter(masks.values())).shape
+    index = np.zeros(shape[:2], np.uint8)
+    order = [g for g in priority if g in masks] + [g for g in masks if g not in priority]
+    for garment in order:
+        index[masks[garment].astype(bool)] = classes.index(garment)
+    return index
+
+
+def smooth_edges(index, n_classes, kernel=5):
+    """Smooth class boundaries: blur each class's binary mask and take the per-pixel
+    argmax. Removes jagged and one-pixel-wide fringes without leaving gaps or
+    overlaps. Classes absent from the mask stay absent."""
+    if kernel < 3:
+        return index
+    k = kernel | 1
+    present = np.unique(index)
+    votes = np.full((n_classes, *index.shape), -1.0, np.float32)
+    for c in present:
+        votes[c] = cv2.GaussianBlur((index == c).astype(np.float32), (k, k), 0)
+    return votes.argmax(axis=0).astype(np.uint8)
+
+
+def postprocess(masks, classes, min_area=500, smooth_kernel=5):
+    """Full post-processing. `masks` is an index mask or a {garment: bool mask} dict."""
+    index = resolve_overlaps(masks, classes) if isinstance(masks, dict) else masks
+    index = clean_index_mask(index, len(classes), min_area)
+    return smooth_edges(index, len(classes), smooth_kernel)
