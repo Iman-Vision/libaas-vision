@@ -1,0 +1,44 @@
+# Default configuration for the Pakistani Outfit Decomposer.
+# Data and weights live in the shared Google Drive folder, not in git.
+
+classes:            # index = value in PNG index masks
+  - background      # 0
+  - kameez          # 1
+  - shalwar         # 2
+  - dupatta         # 3
+  - footwear        # 4
+
+paths:
+  drive_root: /content/drive/MyDrive/libaas-vision
+  raw_images: ${drive_root}/data/raw
+  masks: ${drive_root}/data/masks
+  fashion_product_images: ${drive_root}/data/fashion_product_images
+  weights: ${drive_root}/weights
+  metadata: data/metadata.csv
+  splits: data/splits
+
+split:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+  group_by: brand   # no brand in both train and test
+  seed: 42
+
+preprocess:
+  max_side: 768
+  bilateral: {d: 9, sigma_color: 75, sigma_space: 75}
+  clahe: {clip_limit: 2.0, tile_grid: 8}
+
+models:
+  vlm: Qwen/Qwen3-VL-4B-Instruct
+  sam_checkpoint: ${paths.weights}/sam_vit_b_01ec64.pth
+  sam_type: vit_b
+  segformer: mattmdjaga/segformer_b2_clothes
+  classifier: mobilenet_v3_small
+
+attributes:
+  n_colours: 3
+
+postprocess:
+  min_blob_area: 500
+  smooth_kernel: 5
