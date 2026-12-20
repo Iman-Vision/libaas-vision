@@ -53,7 +53,7 @@ Tick a box by changing `[ ]` to `[x]`.
 - [ ] 16. Run the 20-photo pilot, save notes in `results/pilot_vlm_sam.md` → `exp(data): pilot VLM+SAM on 20 photos`
 - [ ] 17. Pre-label all photos, correct every mask by hand (masks go to Drive)
 - [ ] 18. Hand-check every test-set mask a second time
-- [ ] 19. `src/export_masks.py`: convert exports to PNG index masks → `feat(data): export masks to PNG index format`
+- [x] 19. `src/export_masks.py`: convert exports to PNG index masks → `feat(data): export masks to PNG index format`
 
 **Branch `data/splits`**
 - [ ] 20. `src/make_splits.py`: 70/15/15, no brand in both train and test → `feat(data): add brand-aware split script`
