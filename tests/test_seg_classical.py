@@ -57,3 +57,39 @@ def test_split_falls_back_to_proportions_on_flat_colour():
     fg = np.zeros((H, W), bool); fg[0:400, 50:150] = True
     _, rows = sc.split_body(img, fg)
     assert rows["hem"] == int(0.60 * 400) and rows["ankle"] == int(0.94 * 400)
+
+
+def test_dupatta_separated_from_kameez():
+    img = synthetic_outfit(with_dupatta=True)
+    masks, rows = sc.split_body(img, truth_person())
+    kameez, dupatta = sc.separate_dupatta(img, masks["kameez"], rows)
+    truth = np.zeros((H, W), bool); truth[TOP + 10:TOP + 60, X1:X2] = True
+    truth &= masks["kameez"]
+    assert iou(dupatta, truth) > 0.9
+    assert kameez[180, 120] and not kameez[TOP + 30, 120]
+
+
+def test_no_dupatta_reported_when_absent():
+    img = synthetic_outfit(with_dupatta=False)
+    masks, rows = sc.split_body(img, truth_person())
+    _, dupatta = sc.separate_dupatta(img, masks["kameez"], rows)
+    assert not dupatta.any()
+
+
+def test_clean_removes_specks_and_fills_gaps():
+    m = np.zeros((50, 50), bool); m[10:40, 10:40] = True
+    m[25, 25] = False          # pinhole
+    m[2, 2] = True             # speck
+    out = sc.clean(m)
+    assert out[25, 25] and not out[2, 2]
+
+
+def test_segment_end_to_end():
+    img = synthetic_outfit(with_dupatta=True)
+    index, info = sc.segment(img, box=(55, 25, 185, 395))
+    assert index.shape == (H, W) and index.dtype == np.uint8
+    assert index[5, 5] == 0                      # background
+    assert index[180, 120] == 1                  # kameez
+    assert index[TOP + 52, 120] == 3             # dupatta (below the head band)
+    assert index[300, 120] == 2                  # shalwar
+    assert index[375, 120] == 4                  # footwear
