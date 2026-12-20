@@ -10,10 +10,10 @@ classes:            # index = value in PNG index masks
 
 paths:
   drive_root: /content/drive/MyDrive/libaas-vision
-  raw_images: ${drive_root}/data/raw
-  masks: ${drive_root}/data/masks
-  fashion_product_images: ${drive_root}/data/fashion_product_images
-  weights: ${drive_root}/weights
+  raw_images: ${paths.drive_root}/data/raw
+  masks: ${paths.drive_root}/data/masks
+  fashion_product_images: ${paths.drive_root}/data/fashion_product_images
+  weights: ${paths.drive_root}/weights
   metadata: data/metadata.csv
   splits: data/splits
 
