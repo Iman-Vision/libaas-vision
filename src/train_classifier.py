@@ -132,6 +132,8 @@ def main():
     parser.add_argument("--max-per-type", type=int, default=2500,
                         help="cap images per type (0 = no cap)")
     parser.add_argument("--out", default=cfg["models"]["classifier_weights"])
+    parser.add_argument("--skip-train", action="store_true",
+                        help="use the saved CNN checkpoint; only evaluate and fit the SVM")
     args = parser.parse_args()
 
     fpi = Path(args.fpi)
@@ -141,12 +143,14 @@ def main():
           f"test {len(test_items)}")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    train_cnn(train_items, val_items, args.out, epochs=args.epochs, batch=args.batch,
-              workers=args.workers, device=device)
+    if not args.skip_train:
+        train_cnn(train_items, val_items, args.out, epochs=args.epochs, batch=args.batch,
+                  workers=args.workers, device=device)
     model = GarmentCNN()
     model.load_state_dict(torch.load(args.out, map_location=device)["model"])
     model.to(device)
-    pred = cnn_predict(model, DataLoader(GarmentDataset(test_items), batch_size=args.batch), device)
+    pred = cnn_predict(model, DataLoader(GarmentDataset(test_items), batch_size=args.batch,
+                                         num_workers=args.workers), device)
 
     rng = np.random.default_rng(0)
     svm_items = [train_items[i] for i in rng.permutation(len(train_items))[:args.svm_max]]

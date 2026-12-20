@@ -81,7 +81,7 @@ def process(image_rgb, approach, blur=True, show_gradcam=False):
         image = blur_faces(image)
     try:
         result = run_pipeline(image, approach, models=MODELS, with_gradcam=show_gradcam)
-    except FileNotFoundError as e:          # e.g. approach B before the U-Net is trained
+    except (FileNotFoundError, RuntimeError) as e:   # untrained student / teacher without GPU
         raise gr.Error(str(e))
     crops = [(to_rgb(c), g) for g, c in result["crops"].items()]
     heatmaps = [(to_rgb(h), g) for g, h in result["heatmaps"].items()]

@@ -21,7 +21,7 @@ Build a system that takes a full-outfit photo of Pakistani clothing and separate
 |---|---|---|
 | Real or self-collected dataset, described | 150–300 own outfit photos + Fashion Product Images (small) | Phase 1 |
 | Full pipeline: pre-processing, core algorithm, post-processing, output | Pre-processing → segmentation → mask clean-up → attributes → overlay/JSON/Gradio | Phase 2 |
-| Compare at least two approaches and justify | Classical (GrabCut) vs U-Net trained from scratch, optional pretrained reference (Qwen3-VL + SAM) | Phase 2–3 |
+| Compare at least two approaches and justify | Our U-Net student vs its VLM teacher (Qwen3-VL + SAM) vs a classical baseline (GrabCut) | Phase 2–3 |
 | Quantitative metrics + failure analysis | IoU per class, mIoU, pixel accuracy, type accuracy/F1, FPS | Phase 3 |
 | Demo on unseen data | Gradio app with upload + webcam | Phase 3 |
 | Ethics (privacy, bias, misuse) | Section in report, face blur option, no webcam storage | Phase 4 |
@@ -37,36 +37,51 @@ Build a system that takes a full-outfit photo of Pakistani clothing and separate
 | Team collaboration | 5 | Clear roles, shared repo, each member can explain their part |
 | Report | 2.5 | All required sections, results and analysis |
 
-**Priority:** Phases 2 and 3 carry the most marks. A working two-approach pipeline with a
-reliable demo beats an unfinished three-approach one.
+**Priority:** Phases 2 and 3 carry the most marks. All effort goes into one system (section 5);
+the classical baseline is already finished and needs no more work.
 
 ## 4. Roles (suggested, confirm with team)
 
 | Member | Owns |
 |---|---|
 | Member A | Data collection, labelling, dataset split, dataset section of report |
-| Member B | Segmentation approaches (classical, VLM + SAM, SegFormer), evaluation |
+| Member B | Segmentation (teacher labelling runs, student training, classical baseline), evaluation |
 | Member C | Attribute stage, Gradio demo, README, ethics section |
 
 Everyone writes their own contribution paragraph and can explain the whole pipeline in the viva.
 
-## 5. Built from scratch
+## 5. One system: a VLM teacher trains our own student model
 
-Both compared segmentation approaches and the garment classifier are our own work, not
-pretrained models: approach A uses only classical OpenCV operations, approach B is a U-Net we
-write and train from random weights, and the type/pattern classifier is a small CNN trained from
-random weights (compared against HOG + SVM). Pretrained models are used only as tools around
-that work: Qwen3-VL + SAM pre-label masks for hand correction, give zero-shot type tags to
-compare our CNN against, and serve as an optional reference baseline (approach C).
-The proposal named Qwen3-VL + SAM and SegFormer as approaches, so tell the instructor about
-this change.
+The project is one pipeline built around **teacher–student training** (knowledge distillation):
+
+1. **Teacher (pretrained, not ours):** Qwen3-VL finds a box per garment and SAM turns each box
+   into a mask. It is accurate but large and slow, and needs a GPU.
+2. **Labels:** the teacher labels every outfit photo. Training photos use its masks directly
+   (spot-fixing obvious mistakes); every **test** mask is corrected by hand, so evaluation is fair.
+3. **Student (ours, from scratch):** a U-Net we wrote, trained from random weights on those
+   labels. It is small and fast enough for a live webcam on a laptop CPU.
+
+The brief asks to compare at least two approaches. We compare three segmenters on the same
+hand-checked test set, with almost no extra work:
+
+| Approach | What it is | Role |
+|---|---|---|
+| A | Classical: GrabCut + edges + body proportions + LAB k-means | Baseline, no learning (done) |
+| **B** | **Our U-Net student, trained from scratch** | **The main model** |
+| C | Qwen3-VL + SAM teacher | Upper reference: how close does the student get, how much faster is it? |
+
+The garment type/pattern classifier is also ours: a small CNN trained from scratch on
+Fashion Product Images, compared against HOG + SVM and against Qwen3-VL zero-shot tags.
+
+The proposal named SegFormer as the fine-tuned model; it is replaced by our own student,
+so tell the instructor about this change.
 
 ## 5a. Tools and setup
 
 - **Code:** Python, one shared GitHub repo, Google Colab (T4 GPU) for heavy models
 - **Libraries:** OpenCV, NumPy, scikit-learn, PyTorch, Gradio; Hugging Face `transformers` and `segment-anything` only for the labelling helper and reference baseline
-- **Models (ours, from scratch):** U-Net (segmentation), small CNN (garment type and pattern)
-- **Pretrained, as tools only:** Qwen3-VL (pre-label boxes, zero-shot tags), SAM (box → mask)
+- **Models (ours, from scratch):** U-Net student (segmentation), small CNN (garment type and pattern)
+- **Pretrained teacher:** Qwen3-VL (garment boxes, zero-shot tags) + SAM (box → mask)
 - **Labelling:** CVAT or Roboflow with SAM-assisted outlining
 - **Repo:** one GitHub repo, `libaas-vision` (github.com/Iman-Vision/libaas-vision). Full git
   workflow is in section 6.
@@ -184,32 +199,33 @@ stores only the paths (in `configs/`) and download steps (in `data/README.md`).
 
 1. Collect 150–300 full-outfit photos from public brand pages (coordinated sets) plus team photos.
    Record source, brand, lighting and pose for each image in a CSV.
-2. Run a 20-photo pilot of Qwen3-VL + SAM to see how good the auto masks are.
-3. Pre-label all photos with Qwen3-VL + SAM, then correct masks by hand in CVAT/Roboflow.
-   Classes: `background, kameez, shalwar, dupatta, footwear`.
-4. Hand-check **every** test-set mask so evaluation is not biased toward the VLM.
+2. Run a 20-photo pilot of the teacher (Qwen3-VL + SAM) to see how good its masks are.
+3. Label all photos with the teacher (Colab). Training photos keep the teacher's masks; fix only
+   obvious mistakes. Classes: `background, kameez, shalwar, dupatta, footwear`.
+4. Correct **every** test-set mask by hand in CVAT/Roboflow (at least ~40), so evaluation is not
+   biased toward the teacher.
 5. Split 70/15/15 train/val/test with **no brand in both train and test**.
 6. Download Fashion Product Images (small) for the attribute stage.
 
 **Exit check:** masks exported in one format, splits saved, dataset table (source, size, conditions) written.
-**Fallback trigger:** if fewer than ~100 photos are labelled by the end of Phase 1's time box, switch to the
+**Fallback trigger:** if fewer than ~100 photos are teacher-labelled (or fewer than ~30 test masks are
+hand-checked) by the end of Phase 1's time box, switch to the
 single-garment fallback (GrabCut vs U2Net-cloth, HOG+SVM vs MobileNet on Fashion Product Images).
 
 ### Phase 2: Pipeline and segmentation approaches
 
-**Branches:** `feat/preprocess`, `feat/seg-classical`, `feat/seg-unet`, `feat/postprocess`, `feat/attributes`, `feat/output`, then optional `feat/seg-vlm-sam` · **Tag at end:** `v0.3-pipeline`
+**Branches:** `feat/preprocess`, `feat/seg-classical`, `feat/seg-unet`, `feat/postprocess`, `feat/attributes`, `feat/output`, `feat/teacher-student` · **Tag at end:** `v0.3-pipeline`
 
-**Aim:** every pipeline stage working end-to-end on one image, for at least two approaches.
+**Aim:** every pipeline stage working end-to-end, with the student trained on teacher labels.
 
 1. **Pre-processing:** resize, bilateral filter, CLAHE on L channel, person detection and crop.
-2. **Approach A, classical:** GrabCut from the person box, Canny edges + body-proportion rules to split
+2. **Approach A, classical baseline:** GrabCut from the person box, Canny edges + body-proportion rules to split
    upper and lower body, k-means in LAB to separate the dupatta, morphological open/close.
-3. **Approach B, U-Net from scratch:** our own U-Net (PyTorch), random initial weights, trained on the
-   train split with heavy augmentation (flips, scale/crop, colour jitter) at a modest resolution
+3. **Approach B, our student:** our own U-Net (PyTorch), random initial weights, trained on teacher
+   labels (hand-corrected masks win where they exist) with heavy augmentation (flips, scale/crop, colour jitter) at a modest resolution
    such as 256×384. Loss: cross-entropy + Dice to help the small dupatta and footwear classes.
-4. **Approach C, pretrained reference (optional):** prompt Qwen3-VL for one box per garment, SAM turns
-   each box into a mask (reuses `src/label_assist.py`). Shows how our from-scratch models compare
-   with large pretrained ones. Do this only once A and B work.
+4. **Approach C, the teacher:** prompt Qwen3-VL for one box per garment, SAM turns each box into a
+   mask (`src/seg_vlm_sam.py`, sharing code with `src/label_assist.py`). Needs a GPU.
 5. **Post-processing:** remove small blobs, fill holes, resolve overlaps, smooth edges.
 6. **Attributes:** dominant colours per piece by k-means in LAB and map to colour names; garment type
    and pattern from our own small CNN trained from scratch on Fashion Product Images, compared with a
@@ -217,7 +233,7 @@ single-garment fallback (GrabCut vs U2Net-cloth, HOG+SVM vs MobileNet on Fashion
 7. **Output:** coloured overlay, per-piece crops, one JSON record per outfit, Grad-CAM (our own
    implementation) for the CNN.
 
-**Exit check:** `src/pipeline.py` `run_pipeline(image, approach)` returns masks, crops, JSON and overlay for A and B.
+**Exit check:** `src/pipeline.py` `run_pipeline(image, approach)` returns masks, crops, JSON and overlay for A, B and C.
 
 ### Phase 3: Evaluation and demo
 
@@ -259,9 +275,10 @@ single-garment fallback (GrabCut vs U2Net-cloth, HOG+SVM vs MobileNet on Fashion
 
 | Risk | Fallback |
 |---|---|
-| Labelling too slow | Narrow to single-garment fallback on Fashion Product Images |
-| U-Net from scratch underfits on ~200 photos | Lower resolution, stronger augmentation, fewer channels; report it honestly as a finding |
-| Qwen3-VL too heavy for Colab | Use a smaller Qwen-VL variant; it is only a labelling helper and optional baseline |
+| Labelling too slow | Train on teacher masks only; hand-check just the test set |
+| Teacher masks too noisy to learn from | Hand-fix the worst training masks; report student accuracy against noise level |
+| Student underfits on ~200 photos | Lower resolution, stronger augmentation, fewer channels; report it honestly as a finding |
+| Qwen3-VL too heavy for Colab | Use the 2B Qwen3-VL variant |
 | Webcam fails in demo | Pre-recorded video and saved test images |
 | Copyright on brand photos | Research use only, not redistributed, stated in README and report |
 
