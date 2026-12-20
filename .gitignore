@@ -56,3 +56,6 @@ env/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local assistant instructions (not shared)
+CLAUDE.md
