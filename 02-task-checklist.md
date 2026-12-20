@@ -80,8 +80,8 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [ ] 30. Train from random weights (CE + Dice), weights to Drive; add `segment()` inference → `feat(seg): train U-Net from scratch` _(code in `src/train_unet.py` done; tick after the first real training run on Colab, committing `results/unet_history.csv`)_
 
 **Branch `feat/postprocess`**
-- [ ] 31. Remove small blobs, fill holes → `feat(post): remove blobs and fill holes`
-- [ ] 32. Resolve overlaps, smooth edges → `feat(post): resolve overlaps and smooth edges`
+- [x] 31. Remove small blobs, fill holes → `feat(post): remove blobs and fill holes`
+- [x] 32. Resolve overlaps, smooth edges → `feat(post): resolve overlaps and smooth edges`
 
 **Branch `feat/attributes`**
 - [ ] 33. Dominant colours per piece (LAB k-means) mapped to names → `feat(attr): extract dominant colours per garment`
