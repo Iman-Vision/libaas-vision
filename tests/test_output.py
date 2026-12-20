@@ -40,3 +40,15 @@ def test_crops_and_record():
     assert k["garment"] == "upper" and k["type"] == "kurta" and k["colours"][0]["name"] == "Red"
     assert k["box"] == [10, 10, 50, 55] and data["seconds"] == 0.123
     assert out.legend(CLASSES).shape[0] == 5 * 28
+
+
+def test_catalogue_entry():
+    rec = {"style": "Eastern", "garments": [
+        {"garment": "upper", "label": "kameez", "type": "kurta", "pattern": "printed",
+         "colours": [{"name": "Maroon"}, {"name": "Gold"}]},
+        {"garment": "lower", "label": "shalwar", "colours": [{"name": "Cream"}]},
+        {"garment": "footwear", "label": "footwear", "colours": [{"name": "Brown"}]}]}
+    text = out.catalogue_entry(rec)
+    assert text == ("Eastern outfit, 2-piece: Maroon kameez (kurta, printed); Cream shalwar; "
+                    "Brown footwear. Colours: Maroon, Gold, Cream, Brown.")
+    assert out.catalogue_entry({"garments": []}) == "No garments found."
