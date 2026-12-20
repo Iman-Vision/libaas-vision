@@ -115,8 +115,8 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [ ] 49. Final choice and justification in `results/final_choice.md` → `docs: justify final approach`
 
 **Branch `feat/app`**
-- [ ] 50. Gradio app with upload, webcam and approach selector → `feat(app): add Gradio app with upload and webcam`
-- [ ] 51. Show overlay, crops, colour swatches, JSON, optional face blur toggle → `feat(app): display overlay, crops, colours and JSON`
+- [x] 50. Gradio app with upload, webcam and approach selector → `feat(app): add Gradio app with upload and webcam`
+- [x] 51. Show overlay, crops, colour swatches, JSON, optional face blur toggle → `feat(app): display overlay, crops, colours and JSON`
 - [ ] 52. Test on unseen photos; save backup images list in `app/demo_images.md` → `test(app): check demo on unseen photos`
 - [ ] 53. Record a backup demo video (Drive, not git)
 
