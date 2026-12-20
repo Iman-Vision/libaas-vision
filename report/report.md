@@ -45,12 +45,20 @@ search or outfit recommendation.
 
 ### 4.1 Pipeline overview
 
+The system has **one model**, our U-Net, trained from scratch. Two other methods are used only to
+build and judge it: the VLM teacher creates its training labels, and a classical pipeline is the
+no-learning baseline it must beat. Both appear as comparison rows in the results (section 5), as
+the brief requires, but they are not part of the delivered system.
+
 ```
-photo ─► pre-processing ─► segmentation (A / B / C) ─► post-processing ─► attributes ─► output
-          resize             A classical baseline        blobs, holes      colours (k-means)  overlay
-          bilateral filter   B our U-Net (student)       overlaps          type + pattern CNN crops
-          CLAHE (L channel)  C Qwen3-VL + SAM (teacher)  edge smoothing    style tag          JSON
-          person detection                                                 Grad-CAM
+photo ─► pre-processing ─► our U-Net ─► post-processing ─► attributes ─► output ─► Style Studio
+          resize             (trained     blobs, holes      colours        overlay    recolour
+          bilateral filter    from         overlaps          type+pattern   crops      harmony
+          CLAHE (L channel)   scratch)     edge smoothing    style tag      JSON       shop the look
+          person detection                                   Grad-CAM
+
+training:   VLM teacher (Qwen3-VL + SAM) ─► labels ─► our U-Net
+comparison: classical baseline  vs  our U-Net  vs  VLM teacher   (results only)
 ```
 
 ### 4.2 Garment classes
@@ -70,7 +78,7 @@ Each class covers both eastern and western garments: **upper** (kameez, kurta / 
   a person filling the frame still fits the 64×128 detection window. If no person is found, the
   whole image is used.
 
-### 4.4 Approach A: classical baseline
+### 4.4 Baseline 1 (comparison only): classical pipeline
 
 1. **GrabCut** is initialised from the person box and separates the person from the background.
 2. **Body-proportion split:** each row is scored by its Canny edge density inside the person
@@ -82,17 +90,17 @@ Each class covers both eastern and western garments: **upper** (kameez, kurta / 
    (ΔE ≥ 20), that cluster is labelled dupatta.
 4. **Morphology:** opening, then closing, with a 5×5 elliptical element.
 
-Approach A needs no training data, but it cannot tell a dress from a top and skirt of the same
+The classical baseline needs no training data, but it cannot tell a dress from a top and skirt of the same
 colour.
 
-### 4.5 Approach C: the teacher (Qwen3-VL + SAM)
+### 4.5 Baseline 2 and label source: the VLM teacher (Qwen3-VL + SAM)
 
 Qwen3-VL, a pretrained vision-language model, is prompted in natural language to return one
 bounding box per garment as JSON. SAM (Segment Anything) turns each box into a mask. Overlaps are
 resolved by drape order: the dupatta lies over the upper garment, and footwear over the lower hem.
 No training is needed, but the models are large and need a GPU.
 
-### 4.6 Approach B: our U-Net student, trained from scratch
+### 4.6 Our model: U-Net student, trained from scratch
 
 - **Architecture:** a four-level U-Net. Each encoder level is two 3×3 convolutions with batch
   normalisation and ReLU, followed by max pooling. The base width is 32 channels (7.8 M
@@ -134,7 +142,7 @@ Gaussian-blurred per-class masks.
 ### 4.9 Output and demo
 
 The system produces a coloured overlay, a crop of each garment, colour swatches and one JSON record
-per outfit. A Gradio app accepts uploads and webcam input, lets the user choose the approach, and
+per outfit. A Gradio app accepts uploads and webcam input, runs our model, and
 blurs faces by default (OpenCV Haar cascade).
 
 ### 4.10 Style Studio: from decomposition to use
@@ -177,14 +185,14 @@ _Fill in from `results/` after running `notebooks/01_train_on_colab.ipynb`._
 ATR test split (first 200 of the 1,772 test images; mIoU is over all 6 classes including
 background, garment mIoU over the 5 garment classes):
 
-| Approach | mIoU | Garment mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
+| Method | mIoU | Garment mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
 |---|---|---|---|---|---|---|---|---|
-| A classical, no skin removal | 0.245 | 0.133 | 0.772 | 0.262 | 0.216 | 0.000 | 0.014 | 0.175 |
-| A classical, with skin removal | 0.254 | 0.137 | 0.807 | 0.273 | 0.237 | 0.000 | 0.016 | 0.161 |
-| B our U-Net | | | | | | | | |
-| C teacher | | | | | | | | |
+| Baseline 1: classical, no skin removal | 0.245 | 0.133 | 0.772 | 0.262 | 0.216 | 0.000 | 0.014 | 0.175 |
+| Baseline 1: classical, with skin removal | 0.254 | 0.137 | 0.807 | 0.273 | 0.237 | 0.000 | 0.016 | 0.161 |
+| **Our U-Net (scratch)** | | | | | | | | |
+| Baseline 2: VLM teacher | | | | | | | | |
 
-**Approach A:** The first run showed that GrabCut keeps the whole person, while ATR counts skin
+**Classical baseline:** The first run showed that GrabCut keeps the whole person, while ATR counts skin
 (face, arms, legs) as background. We added a classic YCrCb skin threshold (keeping any garment that
 is mostly skin-coloured, so beige and peach clothes survive). This raised pixel accuracy from 0.772
 to 0.807 and improved the upper and lower classes. The rules approach stays limited, though: it
@@ -203,15 +211,15 @@ narrow scarves (IoU 0.016). This motivates the learned student model.
 
 ### 5.3 Speed
 
-| Approach | Seconds/image (T4) | FPS (T4) | Seconds/image (CPU) | FPS (CPU) |
+| Method | Seconds/image (T4) | FPS (T4) | Seconds/image (CPU) | FPS (CPU) |
 |---|---|---|---|---|
-| A | | | | |
-| B | | | | |
-| C | | | — | — |
+| Baseline 1: classical | | | | |
+| **Our U-Net** | | | | |
+| Baseline 2: VLM teacher | | | — | — |
 
 ### 5.4 Failure analysis
 
-Approach A, worst and best ATR test images (`results/failures/A_worst_atr.png`,
+Classical baseline, worst and best ATR test images (`results/failures/A_worst_atr.png`,
 `results/failures/A_best_atr.png`):
 
 - **Dresses (worst cases, mIoU around 0.10):** every one-piece dress is split into upper and lower
@@ -222,7 +230,7 @@ Approach A, worst and best ATR test images (`results/failures/A_worst_atr.png`,
 - **Best cases (mIoU 0.64–0.77):** a separate top and bottom in contrasting colours, against a plain
   or distant background, where the hem row is clear.
 
-Still to check for B and C, grouping the bad cases by cause:
+Still to check for our U-Net, grouping the bad cases by cause:
 
 - dupatta draped over the kameez in the same colour
 - similar colours between garments
@@ -247,9 +255,11 @@ the LAB histogram finds the right colour. Combining them gives the best match on
 22% relative gain over the best single feature (0.324 vs 0.265). Replacing HOG with our trained
 CNN's features is expected to raise type precision further (to be measured after training).
 
-### 5.6 Final choice
+### 5.6 Why our U-Net is the delivered model
 
-_Choose the final approach on the accuracy-versus-speed trade-off and justify it._
+_Fill in with the numbers: our U-Net vs the classical baseline (accuracy gain, especially dress and
+dupatta, which rules cannot handle) and vs the VLM teacher (how close it gets, and how many times
+faster it is; it runs on a laptop CPU, while the teacher needs a GPU)._
 
 ## 6. Ethical considerations
 

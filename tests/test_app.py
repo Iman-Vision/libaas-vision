@@ -17,7 +17,7 @@ def test_ui_builds():
 
 def test_process_returns_all_outputs():
     (overlay, crops, heatmaps, swatches, catalogue, record, harmony, state,
-     _, _) = app.process(rgb_outfit(), "A", blur=True)
+     _, _) = app.process(rgb_outfit(), blur=True, approach="A")
     assert "Colour harmony" in harmony
     recoloured = app.studio_recolor(state, record["garments"][0]["garment"], "#1f3a93", 0.7)
     assert recoloured.shape == overlay.shape
@@ -38,4 +38,4 @@ def test_blur_faces_keeps_shape_and_leaves_faceless_image():
 
 def test_process_without_image_raises():
     with pytest.raises(gr.Error):
-        app.process(None, "A")
+        app.process(None)
