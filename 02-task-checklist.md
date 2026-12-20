@@ -71,9 +71,9 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 25. Person detection and crop → `feat(preprocess): add person detection and crop`
 
 **Branch `feat/seg-classical`** (Approach A)
-- [ ] 26. GrabCut from the person box → `feat(seg): add GrabCut from person box`
-- [ ] 27. Canny + body-proportion upper/lower split → `feat(seg): split upper and lower body with edges and proportions`
-- [ ] 28. LAB k-means to separate the dupatta, morphological open/close → `feat(seg): separate dupatta with LAB k-means`
+- [x] 26. GrabCut from the person box → `feat(seg): add GrabCut from person box`
+- [x] 27. Canny + body-proportion upper/lower split → `feat(seg): split upper and lower body with edges and proportions`
+- [x] 28. LAB k-means to separate the dupatta, morphological open/close → `feat(seg): separate dupatta with LAB k-means`
 
 **Branch `feat/seg-vlm-sam`** (Approach B)
 - [ ] 29. Prompt Qwen3-VL for one box per garment → `feat(seg): get garment boxes from Qwen3-VL`
