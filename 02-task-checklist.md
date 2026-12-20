@@ -125,15 +125,15 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 ## Phase 4: Report, submission and viva
 
 **Branch `docs/report`**
-- [ ] 54. Title page, introduction, objectives, problem statement → `docs(report): add intro sections`
-- [ ] 55. Methodology with pipeline diagram → `docs(report): add methodology`
+- [x] 54. Title page, introduction, objectives, problem statement → `docs(report): add intro sections`
+- [x] 55. Methodology with pipeline diagram → `docs(report): add methodology`
 - [ ] 56. Results and analysis → `docs(report): add results and analysis`
-- [ ] 57. Ethical considerations → `docs(report): add ethics section`
+- [x] 57. Ethical considerations → `docs(report): add ethics section`
 - [ ] 58. Conclusion and references → `docs(report): add conclusion and references`
 - [ ] 59. Member contributions (each member commits their own paragraph) → `docs(report): add <name> contribution`
 
 **Branch `docs/readme`**
-- [ ] 60. README: setup, run each approach, launch demo, dataset details, licensing → `docs: complete README`
+- [x] 60. README: setup, run each approach, launch demo, dataset details, licensing → `docs: complete README`
 
 **Branch `chore/release`**
 - [ ] 61. Pin versions in `requirements.txt` → `chore: pin requirement versions`

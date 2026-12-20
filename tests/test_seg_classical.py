@@ -48,8 +48,8 @@ def test_split_finds_hem_and_ankle():
     masks, rows = sc.split_body(img, fg)
     assert abs(rows["hem"] - HEM) <= 4
     assert abs(rows["ankle"] - ANKLE) <= 4
-    assert masks["shalwar"][300, 120] and masks["footwear"][375, 120]
-    assert masks["kameez"][150, 120] and not masks["kameez"][TOP + 5, 120]  # head band
+    assert masks["lower"][300, 120] and masks["footwear"][375, 120]
+    assert masks["upper"][150, 120] and not masks["upper"][TOP + 5, 120]  # head band
 
 
 def test_split_falls_back_to_proportions_on_flat_colour():
@@ -62,9 +62,9 @@ def test_split_falls_back_to_proportions_on_flat_colour():
 def test_dupatta_separated_from_kameez():
     img = synthetic_outfit(with_dupatta=True)
     masks, rows = sc.split_body(img, truth_person())
-    kameez, dupatta = sc.separate_dupatta(img, masks["kameez"], rows)
+    kameez, dupatta = sc.separate_dupatta(img, masks["upper"], rows)
     truth = np.zeros((H, W), bool); truth[TOP + 10:TOP + 60, X1:X2] = True
-    truth &= masks["kameez"]
+    truth &= masks["upper"]
     assert iou(dupatta, truth) > 0.9
     assert kameez[180, 120] and not kameez[TOP + 30, 120]
 
@@ -72,7 +72,7 @@ def test_dupatta_separated_from_kameez():
 def test_no_dupatta_reported_when_absent():
     img = synthetic_outfit(with_dupatta=False)
     masks, rows = sc.split_body(img, truth_person())
-    _, dupatta = sc.separate_dupatta(img, masks["kameez"], rows)
+    _, dupatta = sc.separate_dupatta(img, masks["upper"], rows)
     assert not dupatta.any()
 
 
@@ -90,6 +90,6 @@ def test_segment_end_to_end():
     assert index.shape == (H, W) and index.dtype == np.uint8
     assert index[5, 5] == 0                      # background
     assert index[180, 120] == 1                  # kameez
-    assert index[TOP + 52, 120] == 3             # dupatta (below the head band)
+    assert index[TOP + 52, 120] == 4             # dupatta (below the head band)
     assert index[300, 120] == 2                  # shalwar
-    assert index[375, 120] == 4                  # footwear
+    assert index[375, 120] == 5                  # footwear

@@ -84,3 +84,18 @@ def test_cap_per_type():
     out = cap_per_type(items, 4)
     assert sum(i[1] == 0 for i in out) == 4 and sum(i[1] == 1 for i in out) == 3
     assert cap_per_type(items, 0) == items
+
+
+def test_outfit_style():
+    assert gc.outfit_style(["kurta", "shalwar", "dupatta"]) == "Eastern"
+    assert gc.outfit_style(["t-shirt", "jeans", "shoes"]) == "Western"
+    assert gc.outfit_style(["kurta", "jeans"]) == "Fusion"
+    assert gc.outfit_style(["shoes"]) is None
+    assert set(gc.TYPE_STYLE) <= set(gc.TYPES)
+
+
+def test_display_names_follow_style():
+    from src.classes import display_name
+    assert display_name("upper", "Eastern") == "kameez"
+    assert display_name("upper", "Western") == "top"
+    assert display_name("dupatta") == "dupatta/scarf"

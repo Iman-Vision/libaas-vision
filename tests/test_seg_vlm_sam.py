@@ -5,12 +5,12 @@ import pytest
 
 from src import seg_vlm_sam as tv
 
-CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+CLASSES = ["background", "upper", "lower", "dress", "dupatta", "footwear"]
 
 
 class FakeBoxer:
     def boxes(self, rgb):
-        return [("kameez", [10, 5, 50, 60]), ("dupatta", [10, 10, 50, 25])]
+        return [("upper", [10, 5, 50, 60]), ("dupatta", [10, 10, 50, 25])]
 
 
 class FakeSegmenter:
@@ -28,7 +28,7 @@ class FakeTeacher:
 
 def test_teacher_segment_resolves_overlap():
     idx, boxes = tv.segment(np.zeros((80, 60, 3), np.uint8), FakeTeacher(), CLASSES)
-    assert idx[40, 30] == 1 and idx[15, 30] == 3 and idx[70, 30] == 0
+    assert idx[40, 30] == 1 and idx[15, 30] == 4 and idx[70, 30] == 0
     assert len(boxes) == 2
 
 

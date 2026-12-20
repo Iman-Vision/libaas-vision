@@ -3,7 +3,7 @@ import pytest
 
 from src import evaluate as ev
 
-CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+CLASSES = ["background", "upper", "lower", "dress", "dupatta", "footwear"]
 
 
 def test_perfect_prediction():
@@ -18,7 +18,7 @@ def test_known_iou_values():
     pred = np.zeros((1, 10), np.uint8); pred[0, 3:8] = 1
     m = ev.seg_metrics(ev.confusion_matrix(pred, gt, 5), CLASSES)
     # kameez: inter 3 (cols 3-5), union 8 (cols 0-7) ; background: inter 2, union 7
-    assert m["iou"]["kameez"] == pytest.approx(3 / 8)
+    assert m["iou"]["upper"] == pytest.approx(3 / 8)
     assert m["iou"]["background"] == pytest.approx(2 / 7)
     assert m["miou"] == pytest.approx((3 / 8 + 2 / 7) / 2)
     assert m["miou_garments"] == pytest.approx(3 / 8)
@@ -37,7 +37,7 @@ def test_evaluate_segmentation_on_files(tmp_path):
     rows = np.arange(gt.shape[0])[:, None]
     gt[person & (rows < HEM)] = 1
     gt[person & (rows >= HEM) & (rows < ANKLE)] = 2
-    gt[person & (rows >= ANKLE)] = 4
+    gt[person & (rows >= ANKLE)] = 5
     (tmp_path / "img").mkdir(); (tmp_path / "mask").mkdir()
     cv2.imwrite(str(tmp_path / "img" / "o.png"), img)
     cv2.imwrite(str(tmp_path / "mask" / "o.png"), gt)
@@ -45,7 +45,7 @@ def test_evaluate_segmentation_on_files(tmp_path):
     m, rows_out = ev.evaluate_segmentation("A", ["o.png", "missing.png"], tmp_path / "img",
                                            tmp_path / "mask", Models(cfg), cfg)
     assert len(rows_out) == 1
-    assert m["pixel_accuracy"] > 0.9 and m["iou"]["shalwar"] > 0.7
+    assert m["pixel_accuracy"] > 0.9 and m["iou"]["lower"] > 0.7
 
 
 def test_label_metrics():
@@ -68,8 +68,8 @@ def test_evaluate_attributes_colour_only(tmp_path):
     from src.pipeline import Models
     from tests.test_seg_classical import synthetic_outfit
     cv2.imwrite(str(tmp_path / "o.png"), synthetic_outfit(with_dupatta=False))
-    labels = {"o.png": {"kameez": {"type": "kurta", "pattern": "solid", "colour": "red"},
-                        "shalwar": {"type": None, "pattern": None, "colour": "white"}}}
+    labels = {"o.png": {"upper": {"type": "kurta", "pattern": "solid", "colour": "red"},
+                        "lower": {"type": None, "pattern": None, "colour": "white"}}}
     cfg = load_config()
     cfg["models"]["classifier_weights"] = str(tmp_path / "none.pt")   # no classifier
     rows = ev.evaluate_attributes("A", labels, tmp_path, Models(cfg), cfg)

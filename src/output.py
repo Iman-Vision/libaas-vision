@@ -5,10 +5,13 @@ import json
 import cv2
 import numpy as np
 
+from src.classes import display_name
+
 # Overlay colour per class (BGR); background is not drawn.
 CLASS_COLOURS = {
-    "kameez": (60, 76, 231),     # red
-    "shalwar": (219, 152, 52),   # blue
+    "upper": (60, 76, 231),      # red
+    "lower": (219, 152, 52),     # blue
+    "dress": (182, 89, 155),     # purple
     "dupatta": (113, 204, 46),   # green
     "footwear": (15, 196, 241),  # yellow
 }
@@ -34,14 +37,14 @@ def overlay(image, index, classes, alpha=0.5, outline=True):
     return out
 
 
-def legend(classes, height=28, width=130):
+def legend(classes, height=28, width=150):
     """Small legend image (BGR) with one swatch per garment class."""
     names = [c for c in classes[1:] if c in CLASS_COLOURS]
     img = np.full((height * len(names), width, 3), 255, np.uint8)
     for k, name in enumerate(names):
         y = k * height
         cv2.rectangle(img, (6, y + 6), (26, y + height - 6), CLASS_COLOURS[name], -1)
-        cv2.putText(img, name, (34, y + height - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+        cv2.putText(img, display_name(name), (34, y + height - 9), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     (30, 30, 30), 1, cv2.LINE_AA)
     return img
 
@@ -73,7 +76,7 @@ def garment_crops(image, index, classes, background=(255, 255, 255)):
 
 
 def outfit_record(index, classes, colours=None, tags=None, approach=None, image_id=None,
-                  seconds=None):
+                  seconds=None, style=None):
     """One JSON-serialisable record per outfit.
 
     colours: {garment: [colour dicts]} from src.attributes.garment_colours
@@ -87,14 +90,15 @@ def outfit_record(index, classes, colours=None, tags=None, approach=None, image_
         m = index == i
         if not m.any():
             continue
-        entry = {"garment": name, "area_share": round(float(m.sum()) / total, 4),
+        entry = {"garment": name, "label": display_name(name, style),
+                 "area_share": round(float(m.sum()) / total, 4),
                  "box": list(mask_box(m, pad=0))}
         if colours and name in colours:
             entry["colours"] = colours[name]
         if tags and name in tags:
             entry.update(tags[name])
         garments.append(entry)
-    record = {"image": image_id, "approach": approach, "garments": garments}
+    record = {"image": image_id, "approach": approach, "style": style, "garments": garments}
     if seconds is not None:
         record["seconds"] = round(seconds, 3)
     return record

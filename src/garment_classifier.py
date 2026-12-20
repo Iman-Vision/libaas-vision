@@ -19,21 +19,31 @@ import torch
 import torch.nn as nn
 from torch.utils.data import Dataset
 
-# Our type labels, grouped by the garment they belong to, with the Fashion Product
-# Images articleType values that map to each.
+# Our type labels, grouped by the garment class they belong to, with the Fashion Product
+# Images articleType values that map to each. Covers eastern and western clothing.
 TYPE_GROUPS = {
-    "kameez": {
+    "upper": {
         "kurta": ["Kurtas", "Kurtis", "Kurta Sets"],
-        "tunic/top": ["Tunics", "Tops"],
-        "shirt": ["Shirts", "Tshirts"],
+        "tunic": ["Tunics"],
+        "top": ["Tops"],
+        "shirt": ["Shirts"],
+        "t-shirt": ["Tshirts"],
+        "jacket": ["Jackets", "Blazers", "Sweatshirts", "Sweaters"],
     },
-    "shalwar": {
+    "lower": {
         "shalwar": ["Salwar", "Patiala", "Salwar and Dupatta"],
         "churidar/leggings": ["Churidar", "Leggings", "Jeggings"],
-        "trousers": ["Trousers", "Jeans", "Capris", "Track Pants"],
+        "trousers": ["Trousers", "Capris", "Track Pants"],
+        "jeans": ["Jeans"],
+        "skirt": ["Skirts"],
+        "shorts": ["Shorts"],
+    },
+    "dress": {
+        "dress": ["Dresses", "Jumpsuit"],
     },
     "dupatta": {
-        "dupatta/scarf": ["Dupatta", "Scarves", "Stoles", "Shawl"],
+        "dupatta": ["Dupatta", "Shawl"],
+        "scarf": ["Scarves", "Stoles"],
     },
     "footwear": {
         "heels": ["Heels"],
@@ -42,6 +52,29 @@ TYPE_GROUPS = {
         "flip flops": ["Flip Flops"],
     },
 }
+
+# Which style each type signals (types not listed are neutral).
+TYPE_STYLE = {
+    "kurta": "Eastern", "tunic": "Eastern", "shalwar": "Eastern",
+    "churidar/leggings": "Eastern", "dupatta": "Eastern",
+    "top": "Western", "shirt": "Western", "t-shirt": "Western", "jacket": "Western",
+    "jeans": "Western", "skirt": "Western", "shorts": "Western", "dress": "Western",
+    "scarf": "Western",
+}
+
+
+def outfit_style(types):
+    """Eastern / Western / Fusion from the predicted garment types (None if unknown)."""
+    styles = {TYPE_STYLE[t] for t in types if t in TYPE_STYLE}
+    if styles == {"Eastern"}:
+        return "Eastern"
+    if styles == {"Western"}:
+        return "Western"
+    if styles:
+        return "Fusion"
+    return None
+
+
 TYPES = [t for group in TYPE_GROUPS.values() for t in group]
 ARTICLE_TO_TYPE = {a: t for group in TYPE_GROUPS.values() for t, arts in group.items()
                    for a in arts}
@@ -181,7 +214,13 @@ class GarmentDataset(Dataset):
 
 
 def load_cnn(path, device="cpu"):
+    """Load a trained GarmentCNN, or return None (with a warning) if the checkpoint was
+    trained on a different type list and must be retrained."""
     ckpt = torch.load(path, map_location=device)
+    if ckpt.get("types", TYPES) != TYPES or ckpt.get("patterns", PATTERNS) != PATTERNS:
+        print(f"Warning: {path} was trained on other garment types; retrain it with "
+              "`python -m src.train_classifier`. Type/pattern labels are switched off.")
+        return None
     model = GarmentCNN(base=ckpt.get("base", 32))
     model.load_state_dict(ckpt["model"])
     return model.to(device).eval()
@@ -190,7 +229,7 @@ def load_cnn(path, device="cpu"):
 @torch.no_grad()
 def predict(model, crop_bgr, garment=None):
     """Type and pattern for one garment crop. If `garment` is given, only that garment's
-    types are considered (a kameez crop cannot be called 'heels')."""
+    types are considered (an upper-garment crop cannot be called 'heels')."""
     device = next(model.parameters()).device
     type_logits, pattern_logits = model(prepare(crop_bgr)[None].to(device))
     type_logits = type_logits[0]

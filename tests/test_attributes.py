@@ -2,7 +2,7 @@ import numpy as np
 
 from src import attributes as at
 
-CLASSES = ["background", "kameez", "shalwar", "dupatta", "footwear"]
+CLASSES = ["background", "upper", "lower", "dress", "dupatta", "footwear"]
 
 
 def test_name_colour_basic():
@@ -45,8 +45,8 @@ def test_garment_colours():
     idx = np.zeros((40, 40), np.uint8); idx[:20] = 1; idx[20:] = 2
     img[:20] = (20, 20, 20)
     out = at.garment_colours(img, idx, CLASSES)
-    assert set(out) == {"kameez", "shalwar"}
-    assert out["kameez"][0]["name"] == "Black" and out["shalwar"][0]["name"] == "White"
+    assert set(out) == {"upper", "lower"}
+    assert out["upper"][0]["name"] == "Black" and out["lower"][0]["name"] == "White"
 
 
 def test_vlm_prompt_lists_only_that_garments_types():
@@ -55,8 +55,8 @@ def test_vlm_prompt_lists_only_that_garments_types():
 
 
 def test_parse_vlm_tags():
-    assert at.parse_vlm_tags('```json\n{"type": "Kurta", "pattern": "Printed"}\n```', "kameez") == \
+    assert at.parse_vlm_tags('```json\n{"type": "Kurta", "pattern": "Printed"}\n```', "upper") == \
         {"type": "kurta", "pattern": "printed"}
-    assert at.parse_vlm_tags('{"type": "leggings", "pattern": "plain"}', "shalwar") == \
+    assert at.parse_vlm_tags('{"type": "leggings", "pattern": "plain"}', "lower") == \
         {"type": "churidar/leggings", "pattern": None}
     assert at.parse_vlm_tags("I am not sure", "dupatta") == {"type": None, "pattern": None}
