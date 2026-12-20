@@ -14,9 +14,6 @@ accelerate
 qwen-vl-utils
 segment-anything @ git+https://github.com/facebookresearch/segment-anything.git
 
-# Attributes / explainability
-grad-cam
-
 # Demo
 gradio
 

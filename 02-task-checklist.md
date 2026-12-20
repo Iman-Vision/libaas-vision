@@ -75,9 +75,9 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 - [x] 27. Canny + body-proportion upper/lower split → `feat(seg): split upper and lower body with edges and proportions`
 - [x] 28. LAB k-means to separate the dupatta, morphological open/close → `feat(seg): separate dupatta with LAB k-means`
 
-**Branch `feat/seg-vlm-sam`** (Approach B)
-- [ ] 29. Prompt Qwen3-VL for one box per garment → `feat(seg): get garment boxes from Qwen3-VL`
-- [ ] 30. SAM turns each box into a mask → `feat(seg): convert boxes to masks with SAM`
+**Branch `feat/seg-unet`** (Approach B, built and trained from scratch)
+- [ ] 29. `src/seg_unet.py`: own U-Net + dataset loader with augmentation → `feat(seg): add U-Net model and data loader`
+- [ ] 30. Train from random weights (CE + Dice), weights to Drive; add `segment()` inference → `feat(seg): train U-Net from scratch`
 
 **Branch `feat/postprocess`**
 - [ ] 31. Remove small blobs, fill holes → `feat(post): remove blobs and fill holes`
@@ -85,9 +85,9 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 
 **Branch `feat/attributes`**
 - [ ] 33. Dominant colours per piece (LAB k-means) mapped to names → `feat(attr): extract dominant colours per garment`
-- [ ] 34. Train MobileNet for type and pattern (notebook; weights to Drive) → `feat(attr): train MobileNet garment classifier`
+- [ ] 34. Own small CNN for type and pattern, trained from scratch on Fashion Product Images, plus HOG + SVM baseline (weights to Drive) → `feat(attr): train garment classifier from scratch`
 - [ ] 35. Qwen3-VL zero-shot type tags for comparison → `feat(attr): add Qwen3-VL zero-shot tags`
-- [ ] 36. Grad-CAM heatmaps for MobileNet → `feat(attr): add Grad-CAM heatmaps`
+- [ ] 36. Grad-CAM heatmaps for our CNN (own implementation) → `feat(attr): add Grad-CAM heatmaps`
 
 **Branch `feat/output`**
 - [ ] 37. Coloured overlay, per-piece crops, JSON record per outfit → `feat(output): add overlay, crops and JSON record`
@@ -96,9 +96,9 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 
 **Gate 2:** both approaches run end-to-end on `main`. Tag **`v0.3-pipeline`**. Only then start Approach C.
 
-**Branch `feat/seg-segformer`** (optional, Approach C)
-- [ ] 40. Fine-tune SegFormer-B2 clothes with a dupatta class (weights to Drive) → `feat(seg): fine-tune SegFormer with dupatta class`
-- [ ] 41. Add SegFormer as approach C in `run_pipeline` → `feat(pipeline): add SegFormer as approach C`
+**Branch `feat/seg-vlm-sam`** (optional, Approach C: pretrained reference)
+- [ ] 40. `src/seg_vlm_sam.py`: Qwen3-VL boxes + SAM masks, reusing `label_assist.py` → `feat(seg): add Qwen3-VL + SAM reference approach`
+- [ ] 41. Add VLM + SAM as approach C in `run_pipeline` → `feat(pipeline): add VLM + SAM as approach C`
 
 ## Phase 3: Evaluation and demo
 
