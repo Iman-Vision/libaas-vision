@@ -21,7 +21,7 @@ Build a system that takes a full-outfit photo of Pakistani clothing and separate
 |---|---|---|
 | Real or self-collected dataset, described | 150–300 own outfit photos + Fashion Product Images (small) | Phase 1 |
 | Full pipeline: pre-processing, core algorithm, post-processing, output | Pre-processing → segmentation → mask clean-up → attributes → overlay/JSON/Gradio | Phase 2 |
-| Compare at least two approaches and justify | Classical (GrabCut) vs zero-shot (Qwen3-VL + SAM), optional fine-tuned SegFormer | Phase 2–3 |
+| Compare at least two approaches and justify | Classical (GrabCut) vs U-Net trained from scratch, optional pretrained reference (Qwen3-VL + SAM) | Phase 2–3 |
 | Quantitative metrics + failure analysis | IoU per class, mIoU, pixel accuracy, type accuracy/F1, FPS | Phase 3 |
 | Demo on unseen data | Gradio app with upload + webcam | Phase 3 |
 | Ethics (privacy, bias, misuse) | Section in report, face blur option, no webcam storage | Phase 4 |
@@ -50,11 +50,23 @@ reliable demo beats an unfinished three-approach one.
 
 Everyone writes their own contribution paragraph and can explain the whole pipeline in the viva.
 
-## 5. Tools and setup
+## 5. Built from scratch
+
+Both compared segmentation approaches and the garment classifier are our own work, not
+pretrained models: approach A uses only classical OpenCV operations, approach B is a U-Net we
+write and train from random weights, and the type/pattern classifier is a small CNN trained from
+random weights (compared against HOG + SVM). Pretrained models are used only as tools around
+that work: Qwen3-VL + SAM pre-label masks for hand correction, give zero-shot type tags to
+compare our CNN against, and serve as an optional reference baseline (approach C).
+The proposal named Qwen3-VL + SAM and SegFormer as approaches, so tell the instructor about
+this change.
+
+## 5a. Tools and setup
 
 - **Code:** Python, one shared GitHub repo, Google Colab (T4 GPU) for heavy models
-- **Libraries:** OpenCV, NumPy, scikit-learn, PyTorch, Hugging Face `transformers`, `segment-anything`, Gradio
-- **Models:** Qwen3-VL (zero-shot boxes and tags), SAM (box → mask), SegFormer-B2 clothes (fine-tune), MobileNet (garment type)
+- **Libraries:** OpenCV, NumPy, scikit-learn, PyTorch, Gradio; Hugging Face `transformers` and `segment-anything` only for the labelling helper and reference baseline
+- **Models (ours, from scratch):** U-Net (segmentation), small CNN (garment type and pattern)
+- **Pretrained, as tools only:** Qwen3-VL (pre-label boxes, zero-shot tags), SAM (box → mask)
 - **Labelling:** CVAT or Roboflow with SAM-assisted outlining
 - **Repo:** one GitHub repo, `libaas-vision` (github.com/Iman-Vision/libaas-vision). Full git
   workflow is in section 6.
@@ -83,8 +95,8 @@ libaas-vision/
   src/
     preprocess.py
     seg_classical.py
-    seg_vlm_sam.py
-    seg_segformer.py
+    seg_unet.py
+    seg_vlm_sam.py      # optional pretrained reference
     postprocess.py
     attributes.py
     pipeline.py         # run_pipeline(image, approach)
@@ -155,7 +167,7 @@ stores only the paths (in `configs/`) and download steps (in `data/README.md`).
 | Member | Branches |
 |---|---|
 | Member A (data) | `data/collection`, `data/labelling`, `data/splits`, `docs/dataset` |
-| Member B (segmentation) | `feat/preprocess`, `feat/seg-classical`, `feat/seg-vlm-sam`, `feat/seg-segformer`, `feat/evaluate` |
+| Member B (segmentation) | `feat/preprocess`, `feat/seg-classical`, `feat/seg-unet`, `feat/seg-vlm-sam`, `feat/evaluate` |
 | Member C (attributes + demo) | `feat/postprocess`, `feat/attributes`, `feat/output`, `feat/app`, `docs/readme` |
 
 ---
@@ -185,21 +197,25 @@ single-garment fallback (GrabCut vs U2Net-cloth, HOG+SVM vs MobileNet on Fashion
 
 ### Phase 2: Pipeline and segmentation approaches
 
-**Branches:** `feat/preprocess`, `feat/seg-classical`, `feat/seg-vlm-sam`, `feat/postprocess`, `feat/attributes`, `feat/output`, then optional `feat/seg-segformer` · **Tag at end:** `v0.3-pipeline`
+**Branches:** `feat/preprocess`, `feat/seg-classical`, `feat/seg-unet`, `feat/postprocess`, `feat/attributes`, `feat/output`, then optional `feat/seg-vlm-sam` · **Tag at end:** `v0.3-pipeline`
 
 **Aim:** every pipeline stage working end-to-end on one image, for at least two approaches.
 
 1. **Pre-processing:** resize, bilateral filter, CLAHE on L channel, person detection and crop.
 2. **Approach A, classical:** GrabCut from the person box, Canny edges + body-proportion rules to split
    upper and lower body, k-means in LAB to separate the dupatta, morphological open/close.
-3. **Approach B, zero-shot:** prompt Qwen3-VL for one box per garment, SAM turns each box into a mask.
-4. **Approach C, fine-tuned (optional):** fine-tune SegFormer-B2 clothes on our train split with a new
-   dupatta class. Do this only once A and B work. The proposal lists three approaches, so tell the
-   instructor early that C is a stretch goal (the brief itself only requires two).
+3. **Approach B, U-Net from scratch:** our own U-Net (PyTorch), random initial weights, trained on the
+   train split with heavy augmentation (flips, scale/crop, colour jitter) at a modest resolution
+   such as 256×384. Loss: cross-entropy + Dice to help the small dupatta and footwear classes.
+4. **Approach C, pretrained reference (optional):** prompt Qwen3-VL for one box per garment, SAM turns
+   each box into a mask (reuses `src/label_assist.py`). Shows how our from-scratch models compare
+   with large pretrained ones. Do this only once A and B work.
 5. **Post-processing:** remove small blobs, fill holes, resolve overlaps, smooth edges.
 6. **Attributes:** dominant colours per piece by k-means in LAB and map to colour names; garment type
-   and pattern from MobileNet, compared against Qwen3-VL zero-shot tags.
-7. **Output:** coloured overlay, per-piece crops, one JSON record per outfit, Grad-CAM for MobileNet.
+   and pattern from our own small CNN trained from scratch on Fashion Product Images, compared with a
+   HOG + SVM baseline and with Qwen3-VL zero-shot tags.
+7. **Output:** coloured overlay, per-piece crops, one JSON record per outfit, Grad-CAM (our own
+   implementation) for the CNN.
 
 **Exit check:** `src/pipeline.py` `run_pipeline(image, approach)` returns masks, crops, JSON and overlay for A and B.
 
@@ -244,8 +260,8 @@ single-garment fallback (GrabCut vs U2Net-cloth, HOG+SVM vs MobileNet on Fashion
 | Risk | Fallback |
 |---|---|
 | Labelling too slow | Narrow to single-garment fallback on Fashion Product Images |
-| Qwen3-VL too heavy for Colab | Use a smaller Qwen-VL variant or Grounding DINO for boxes, SAM for masks |
-| SegFormer fine-tune doesn't converge in time | Drop Approach C; two approaches still meet the brief |
+| U-Net from scratch underfits on ~200 photos | Lower resolution, stronger augmentation, fewer channels; report it honestly as a finding |
+| Qwen3-VL too heavy for Colab | Use a smaller Qwen-VL variant; it is only a labelling helper and optional baseline |
 | Webcam fails in demo | Pre-recorded video and saved test images |
 | Copyright on brand photos | Research use only, not redistributed, stated in README and report |
 
