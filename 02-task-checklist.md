@@ -33,11 +33,11 @@ Tick a box by changing `[ ]` to `[x]`.
 - [ ] 6. Create the CVAT or Roboflow project with classes: background, kameez, shalwar, dupatta, footwear
 
 **Branch `chore/setup`** (directly on `main` for the very first commit, then branches only)
-- [ ] 7. Folder layout + empty README → `chore: initial repo structure`
-- [ ] 8. `.gitignore` for data, weights, notebook checkpoints, `.env` → `chore: add gitignore for data and weights`
-- [ ] 9. `requirements.txt` (OpenCV, PyTorch, transformers, segment-anything, Gradio, scikit-learn) → `chore: add requirements`
-- [ ] 10. `configs/default.yaml` with classes, Drive paths, model names → `chore: add default config`
-- [ ] 11. `notebooks/00_colab_setup.ipynb`: clone, mount Drive, install, token from Colab Secrets → `chore: add Colab setup notebook`
+- [x] 7. Folder layout + empty README → `chore: initial repo structure`
+- [x] 8. `.gitignore` for data, weights, notebook checkpoints, `.env` → `chore: add gitignore for data and weights`
+- [x] 9. `requirements.txt` (OpenCV, PyTorch, transformers, segment-anything, Gradio, scikit-learn) → `chore: add requirements`
+- [x] 10. `configs/default.yaml` with classes, Drive paths, model names → `chore: add default config`
+- [x] 11. `notebooks/00_colab_setup.ipynb`: clone, mount Drive, install, token from Colab Secrets → `chore: add Colab setup notebook`
 
 **Gate 0:** PR merged, every member can clone and run the setup notebook. Tag **`v0.1-setup`**.
 
