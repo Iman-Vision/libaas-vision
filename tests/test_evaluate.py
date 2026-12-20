@@ -76,3 +76,18 @@ def test_evaluate_attributes_colour_only(tmp_path):
     assert colour["accuracy"] == 1.0 and colour["n"] == 2
     typ = [r for r in rows if r["task"] == "type"][0]
     assert typ["n"] == 1 and typ["accuracy"] == 0      # no classifier weights: counted wrong
+
+
+def test_benchmark_and_merge(tmp_path):
+    from src.config import load_config
+    from src.pipeline import Models
+    from tests.test_seg_classical import synthetic_outfit
+    cfg = load_config()
+    r = ev.benchmark("A", [synthetic_outfit()] * 3, Models(cfg), cfg, warmup=1)
+    assert r["images"] == 3 and r["fps"] > 0 and r["seconds_mean"] > 0
+    path = tmp_path / "speed.csv"
+    ev.merge_speed_rows(path, [{"approach": "A", "device": "T4", "fps": 1}])
+    ev.merge_speed_rows(path, [{"approach": "A", "device": "CPU", "fps": 2}])
+    rows = ev.merge_speed_rows(path, [{"approach": "A", "device": "T4", "fps": 3}])
+    assert sorted((r["device"], str(r["fps"])) for r in rows) == [("CPU", "2"), ("T4", "3")]
+    assert "CPU" in ev.device_name("cpu")

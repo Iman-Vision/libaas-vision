@@ -4,6 +4,8 @@
         one confusion matrix (so images count by their pixels).
 * attr: garment type and pattern accuracy and macro-F1 against hand labels, for our CNN
         and (optionally) Qwen3-VL zero-shot tags; colour agreement with hand labels.
+* speed: seconds per image and FPS for each approach on the current device (run once on
+        the Colab T4 and once on CPU; rows are merged into results/speed.csv).
 
 Hand labels for attributes: data/attribute_labels.csv with columns
     filename, garment, type, pattern, colour
@@ -12,7 +14,11 @@ Hand labels for attributes: data/attribute_labels.csv with columns
 Usage:
     python -m src.evaluate seg  --approach A B     # results/segmentation.csv
     python -m src.evaluate attr --approach A --vlm # results/attributes.csv
+    python -m src.evaluate speed --approach A B --device cpu
 """
+
+import platform
+import time
 
 import argparse
 import csv
@@ -204,6 +210,64 @@ def cmd_attr(args, cfg):
     write_csv(REPO_ROOT / "results" / "attributes.csv", rows)
 
 
+# ---------------------------------------------------------------------------
+# Speed
+# ---------------------------------------------------------------------------
+
+def device_name(device):
+    if device == "cuda":
+        import torch
+        return torch.cuda.get_device_name(0)
+    return f"CPU ({platform.processor() or platform.machine()})"
+
+
+def benchmark(approach, images, models, cfg, warmup=2, classify=True):
+    """Time the full pipeline (pre-processing to JSON) per image.
+    The first `warmup` runs are not timed (model loading, CUDA start-up)."""
+    from src.pipeline import run_pipeline
+    for img in images[:warmup]:
+        run_pipeline(img, approach, models=models, cfg=cfg, classify=classify)
+    times = []
+    for img in images:
+        t0 = time.perf_counter()
+        run_pipeline(img, approach, models=models, cfg=cfg, classify=classify)
+        times.append(time.perf_counter() - t0)
+    times = np.array(times)
+    return {"seconds_mean": float(times.mean()), "seconds_std": float(times.std()),
+            "seconds_median": float(np.median(times)), "fps": float(1 / times.mean()),
+            "images": len(times)}
+
+
+def merge_speed_rows(path, new_rows):
+    """Replace rows with the same approach + device, keep the others."""
+    path = Path(path)
+    old = []
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as f:
+            old = list(csv.DictReader(f))
+    keys = {(r["approach"], r["device"]) for r in new_rows}
+    kept = [r for r in old if (r["approach"], r["device"]) not in keys]
+    write_csv(path, kept + new_rows)
+    return kept + new_rows
+
+
+def cmd_speed(args, cfg):
+    from src.pipeline import Models
+    names = (REPO_ROOT / cfg["paths"]["splits"] / f"{args.split}.txt").read_text().split()
+    images = [im for im in (cv2.imread(str(Path(cfg["paths"]["raw_images"]) / n))
+                            for n in names[:args.n]) if im is not None]
+    if not images:
+        raise SystemExit("No test images found")
+    models = Models(cfg, device=args.device)
+    rows = []
+    for approach in args.approach:
+        r = benchmark(approach, images, models, cfg)
+        rows.append({"approach": approach, "device": device_name(args.device),
+                     **{k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()}})
+        print(rows[-1])
+    merge_speed_rows(REPO_ROOT / "results" / "speed.csv", rows)
+
+
 def cmd_seg(args, cfg):
     from src.pipeline import Models
     names = (REPO_ROOT / cfg["paths"]["splits"] / f"{args.split}.txt").read_text().split()
@@ -234,8 +298,13 @@ def main():
     p.add_argument("--split", default="test")
     p.add_argument("--labels", default="data/attribute_labels.csv")
     p.add_argument("--vlm", action="store_true", help="also score Qwen3-VL zero-shot tags")
+    p = sub.add_parser("speed", help="seconds per image and FPS")
+    p.add_argument("--approach", nargs="+", default=["A", "B"])
+    p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
+    p.add_argument("--split", default="test")
+    p.add_argument("--n", type=int, default=20, help="number of images to time")
     args = parser.parse_args()
-    {"seg": cmd_seg, "attr": cmd_attr}[args.cmd](args, cfg)
+    {"seg": cmd_seg, "attr": cmd_attr, "speed": cmd_speed}[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":
