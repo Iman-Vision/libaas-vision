@@ -67,8 +67,8 @@ If not reached, open `feat/fallback` and switch to the single-garment fallback n
 ## Phase 2: Pipeline and approaches
 
 **Branch `feat/preprocess`**
-- [ ] 24. Resize, bilateral filter, CLAHE on L channel → `feat(preprocess): add resize, bilateral filter and CLAHE`
-- [ ] 25. Person detection and crop → `feat(preprocess): add person detection and crop`
+- [x] 24. Resize, bilateral filter, CLAHE on L channel → `feat(preprocess): add resize, bilateral filter and CLAHE`
+- [x] 25. Person detection and crop → `feat(preprocess): add person detection and crop`
 
 **Branch `feat/seg-classical`** (Approach A)
 - [ ] 26. GrabCut from the person box → `feat(seg): add GrabCut from person box`
