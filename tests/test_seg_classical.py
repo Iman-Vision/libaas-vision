@@ -40,3 +40,20 @@ def test_grabcut_finds_person():
 def test_grabcut_without_box():
     fg = sc.grabcut_person(synthetic_outfit())
     assert iou(fg, truth_person()) > 0.8
+
+
+def test_split_finds_hem_and_ankle():
+    img = synthetic_outfit(with_dupatta=False)
+    fg = truth_person()
+    masks, rows = sc.split_body(img, fg)
+    assert abs(rows["hem"] - HEM) <= 4
+    assert abs(rows["ankle"] - ANKLE) <= 4
+    assert masks["shalwar"][300, 120] and masks["footwear"][375, 120]
+    assert masks["kameez"][150, 120] and not masks["kameez"][TOP + 5, 120]  # head band
+
+
+def test_split_falls_back_to_proportions_on_flat_colour():
+    img = np.full((H, W, 3), 100, np.uint8)
+    fg = np.zeros((H, W), bool); fg[0:400, 50:150] = True
+    _, rows = sc.split_body(img, fg)
+    assert rows["hem"] == int(0.60 * 400) and rows["ankle"] == int(0.94 * 400)
