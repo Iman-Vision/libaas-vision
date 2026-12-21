@@ -70,11 +70,14 @@ By default, data and weights paths point at the shared Google Drive folder, whic
 Colab uses. To run on a laptop, copy `configs/local.example.yaml` to `configs/local.yaml`
 (it's ignored by git) and set `drive_root` to a local folder.
 
-## Train (Colab, T4 GPU)
+## Train (Kaggle, free GPU)
 
-Open `notebooks/01_train_on_colab.ipynb` in Colab and run all cells. It downloads the public data,
-trains our U-Net student and our garment classifier from scratch, evaluates them and saves the
-weights to Drive (about 1.5–2 hours). To run the steps one at a time:
+Open `notebooks/02_train_on_kaggle.ipynb` on Kaggle (File > Import Notebook). In the right panel,
+set **Accelerator: GPU T4 x2** and **Internet: On** (this needs a phone-verified account), then
+**Run All**. It downloads the public data, trains our U-Net and our garment classifier from
+scratch, evaluates them and builds the shop-the-look index. Training is resumable: if the session
+stops, run all again and it continues. Download `weights/` and `results/` from the Output tab.
+To run the steps one at a time:
 
 ```bash
 python -m src.download_atr                 # ATR people photos with garment masks
