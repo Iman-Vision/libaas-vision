@@ -104,3 +104,20 @@ def test_dataset_prefers_hand_mask_over_teacher(tmp_path):
                           [tmp_path / "hand", tmp_path / "teacher"], size=(64, 48))
     assert ds.items == ["a.jpg", "b.jpg"]                  # c has no mask at all
     assert int(ds[0][1].max()) == 2 and int(ds[1][1].max()) == 1
+
+
+def test_training_resumes_from_saved_state(tmp_path):
+    import torch
+    from torch.utils.data import TensorDataset
+    from src import train_unet
+    x = torch.rand(4, 3, 64, 64)
+    y = torch.randint(0, 6, (4, 64, 64))
+    ds = TensorDataset(x, y)
+    out = tmp_path / "unet.pt"
+    train_unet.class_pixel_counts = lambda d, n_classes=6, **k: np.ones(n_classes, np.int64)
+    best1, hist1 = train_unet.train(ds, ds, out, epochs=2, batch=2, base=8, device="cpu",
+                                    workers=0)
+    assert train_unet.state_path(out).exists() and len(hist1) == 2
+    best2, hist2 = train_unet.train(ds, ds, out, epochs=3, batch=2, base=8, device="cpu",
+                                    workers=0)
+    assert [h["epoch"] for h in hist2] == [1, 2, 3]      # continued, not restarted

@@ -72,7 +72,9 @@ def cap_per_type(items, max_per_type, seed=0):
 
 
 def train_cnn(train_items, val_items, out_path, epochs=30, batch=64, lr=2e-3, base=32,
-              device=None, workers=2, pattern_weight=0.5, seed=42):
+              device=None, workers=2, pattern_weight=0.5, seed=42, resume=True):
+    """Trains our CNN. Resumable: the full state is saved after every epoch to
+    `<name>.last.pt`; rerunning continues from the last finished epoch."""
     torch.manual_seed(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model = GarmentCNN(base=base).to(device)
@@ -90,10 +92,17 @@ def train_cnn(train_items, val_items, out_path, epochs=30, batch=64, lr=2e-3, ba
                           shuffle=True, num_workers=workers)
     val_dl = DataLoader(GarmentDataset(val_items), batch_size=batch, num_workers=workers)
 
-    best = -1.0
+    best, start = -1.0, 1
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    for epoch in range(1, epochs + 1):
+    last = out_path.with_name(out_path.stem + ".last.pt")
+    if resume and last.exists():
+        s = torch.load(last, map_location=device, weights_only=False)
+        if s.get("types") == TYPES:
+            model.load_state_dict(s["model"]); opt.load_state_dict(s["optimizer"])
+            sched.load_state_dict(s["scheduler"]); best, start = s["best"], s["epoch"] + 1
+            print(f"Resuming after epoch {s['epoch']} (best val macro-F1 {best:.3f})")
+    for epoch in range(start, epochs + 1):
         model.train()
         t0, total = time.time(), 0.0
         for x, t, p in train_dl:
@@ -114,8 +123,11 @@ def train_cnn(train_items, val_items, out_path, epochs=30, batch=64, lr=2e-3, ba
             best, flag = val, " *"
             torch.save({"model": model.state_dict(), "base": base, "types": TYPES,
                         "patterns": PATTERNS, "epoch": epoch}, out_path)
+        torch.save({"model": model.state_dict(), "optimizer": opt.state_dict(),
+                    "scheduler": sched.state_dict(), "epoch": epoch, "best": best,
+                    "types": TYPES}, last)
         print(f"epoch {epoch:3d}  loss {total / len(train_items):.3f}  "
-              f"val type macro-F1 {val:.3f}  {time.time() - t0:.0f}s{flag}")
+              f"val type macro-F1 {val:.3f}  {time.time() - t0:.0f}s{flag}", flush=True)
     return best
 
 
@@ -132,6 +144,7 @@ def main():
     parser.add_argument("--max-per-type", type=int, default=2500,
                         help="cap images per type (0 = no cap)")
     parser.add_argument("--out", default=cfg["models"]["classifier_weights"])
+    parser.add_argument("--fresh", action="store_true", help="ignore saved training state")
     parser.add_argument("--skip-train", action="store_true",
                         help="use the saved CNN checkpoint; only evaluate and fit the SVM")
     args = parser.parse_args()
@@ -145,7 +158,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if not args.skip_train:
         train_cnn(train_items, val_items, args.out, epochs=args.epochs, batch=args.batch,
-                  workers=args.workers, device=device)
+                  workers=args.workers, device=device, resume=not args.fresh)
     model = GarmentCNN()
     model.load_state_dict(torch.load(args.out, map_location=device)["model"])
     model.to(device)

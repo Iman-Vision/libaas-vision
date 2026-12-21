@@ -11,6 +11,11 @@ Usage (Colab T4, or a laptop CPU with configs/local.yaml):
     python -m src.train_unet --data both        # ATR + our outfit photos (recommended)
 The best checkpoint (by validation mIoU) goes to the weights path in the config
 (Drive, never git); the per-epoch history goes to results/unet_history.csv.
+
+Resumable: after every epoch the full training state (model, optimiser, schedule, history) is
+saved next to the weights as `<name>.last.pt`. If Colab's GPU is taken away mid-run, run the
+same command again and training continues from the last finished epoch. Use --fresh to start
+over, and --hours to stop cleanly before a known time limit.
 """
 
 import argparse
@@ -68,8 +73,24 @@ def run_epoch(model, loader, loss_fn, device, optimizer=None, scaler=None):
     return total / max(count, 1), miou, iou.tolist()
 
 
+def state_path(out_path):
+    out_path = Path(out_path)
+    return out_path.with_name(out_path.stem + ".last.pt")
+
+
+def write_history(history, history_path):
+    if not history_path or not history:
+        return
+    Path(history_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(history_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(history[0]))
+        writer.writeheader()
+        writer.writerows(history)
+
+
 def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
-          device=None, workers=2, history_path=None, seed=42, patience=40):
+          device=None, workers=2, history_path=None, seed=42, patience=40, resume=True,
+          hours=None):
     torch.manual_seed(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model = UNet(n_classes=len(CLASSES), base=base).to(device)
@@ -85,10 +106,25 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
                           drop_last=len(train_ds) > batch)
     val_dl = DataLoader(val_ds, batch_size=batch, num_workers=workers)
 
-    best, since_best, history = -1.0, 0, []
+    best, since_best, history, start = -1.0, 0, [], 1
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    for epoch in range(1, epochs + 1):
+    last = state_path(out_path)
+    if resume and last.exists():
+        s = torch.load(last, map_location=device, weights_only=False)
+        model.load_state_dict(s["model"])
+        optimizer.load_state_dict(s["optimizer"])
+        scheduler.load_state_dict(s["scheduler"])
+        if scaler is not None and s.get("scaler"):
+            scaler.load_state_dict(s["scaler"])
+        best, since_best, history, start = s["best"], s["since_best"], s["history"], s["epoch"] + 1
+        print(f"Resuming after epoch {s['epoch']} (best val mIoU so far {best:.3f})")
+    deadline = time.time() + hours * 3600 if hours else None
+    epoch_seconds = None
+    for epoch in range(start, epochs + 1):
+        if deadline and epoch_seconds and time.time() + epoch_seconds > deadline:
+            print(f"Time budget reached; stopping after epoch {epoch - 1}. Rerun to continue.")
+            break
         t0 = time.time()
         tr_loss, tr_miou, _ = run_epoch(model, train_dl, loss_fn, device, optimizer, scaler)
         va_loss, va_miou, va_iou = run_epoch(model, val_dl, loss_fn, device)
@@ -103,18 +139,20 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
                         "epoch": epoch, "val_miou": va_miou}, out_path)
         else:
             since_best += 1
+        torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                    "scheduler": scheduler.state_dict(),
+                    "scaler": scaler.state_dict() if scaler is not None else None,
+                    "epoch": epoch, "best": best, "since_best": since_best,
+                    "history": history}, last)
+        write_history(history, history_path)
+        epoch_seconds = time.time() - t0
         print(f"epoch {epoch:3d}  loss {tr_loss:.3f}/{va_loss:.3f}  "
-              f"mIoU {tr_miou:.3f}/{va_miou:.3f}  {time.time() - t0:.0f}s{flag}")
+              f"mIoU {tr_miou:.3f}/{va_miou:.3f}  {epoch_seconds:.0f}s{flag}", flush=True)
         if since_best >= patience:
             print(f"No val improvement for {patience} epochs, stopping")
             break
 
-    if history_path:
-        Path(history_path).parent.mkdir(parents=True, exist_ok=True)
-        with open(history_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=list(history[0]))
-            writer.writeheader()
-            writer.writerows(history)
+    write_history(history, history_path)
     print(f"Best val mIoU {best:.3f}, saved to {out_path}")
     return best, history
 
@@ -134,6 +172,10 @@ def main():
                         help="our outfit photos, the public ATR set, or both")
     parser.add_argument("--limit", type=int, default=None,
                         help="use at most N training images (quick runs on a CPU)")
+    parser.add_argument("--fresh", action="store_true",
+                        help="ignore the saved training state and start from scratch")
+    parser.add_argument("--hours", type=float, default=None,
+                        help="stop cleanly before this many hours (rerun to continue)")
     args = parser.parse_args()
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
@@ -163,7 +205,8 @@ def main():
     print(f"train {len(train_ds)} images, val {len(val_ds)} images")
     train(train_ds, val_ds, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr,
           base=args.base, workers=args.workers,
-          history_path=REPO_ROOT / "results" / "unet_history.csv")
+          history_path=REPO_ROOT / "results" / "unet_history.csv",
+          resume=not args.fresh, hours=args.hours)
 
 
 if __name__ == "__main__":
