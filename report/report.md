@@ -178,7 +178,7 @@ vision on top of the segmentation:
 
 ## 5. Results and analysis
 
-_Fill in from `results/` after running `notebooks/01_train_on_colab.ipynb`._
+_Fill in from `results/` after running `notebooks/02_train_on_kaggle.ipynb`._
 
 ### 5.1 Segmentation (test set)
 
