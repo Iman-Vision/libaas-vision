@@ -203,6 +203,16 @@ def process(image_rgb, blur=True, show_gradcam=False, approach=None):
             gr.update(choices=choices, value=choices[0][1] if choices else None))
 
 
+DEMO_IMAGES = ["atr_00432.jpg", "atr_01587.jpg", "atr_00584.jpg", "atr_00201.jpg"]
+
+
+def demo_examples():
+    """A few local ATR test photos for one-click demos (not shipped in git: research licence)."""
+    from pathlib import Path
+    folder = Path(CFG["paths"]["atr"]) / "images"
+    return [[str(folder / n)] for n in DEMO_IMAGES if (folder / n).exists()]
+
+
 def build_ui():
     with gr.Blocks(title="Pakistani Outfit Decomposer", delete_cache=(300, 300)) as demo:
         gr.Markdown("# Pakistani Outfit Decomposer\n"
@@ -215,6 +225,9 @@ def build_ui():
                     blur = gr.Checkbox(value=True, label="Blur faces")
                     gradcam = gr.Checkbox(value=False, label="Grad-CAM (needs classifier)")
                 run = gr.Button("Decompose", variant="primary")
+                examples = demo_examples()
+                if examples:
+                    gr.Examples(examples, inputs=[image], label="Try an example")
                 gr.Image(to_rgb(legend(CFG["classes"])), label="Legend", interactive=False,
                          height=130)
             with gr.Column():

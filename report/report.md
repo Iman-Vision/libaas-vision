@@ -107,10 +107,15 @@ No training is needed, but the models are large and need a GPU.
   parameters). Transposed convolutions upsample, skip connections carry fine detail, and dropout is
   applied at the bottleneck.
 - **Initialisation:** random (He). No pretrained weights are used.
-- **Training data (teacher–student):** the student learns from:
-  - our outfit photos labelled by the teacher, where a hand-corrected mask replaces the teacher's
-    wherever one exists, and
-  - the public ATR dataset (17,706 photos, mapped to our classes).
+- **Training data:** the student is designed to learn from two sources:
+  - the public ATR dataset (17,706 photos with human-drawn masks, mapped to our classes), and
+  - our own outfit photos labelled by the teacher, where a hand-corrected mask replaces the
+    teacher's wherever one exists.
+
+  **In this submission the student was trained on ATR only.** The teacher labelling pipeline
+  (`src/label_assist.py`) is built and unit-tested, but our own eastern photo set was not
+  collected in time, so no teacher labels were used yet. Adding them needs no code changes: label
+  the photos with the teacher and resume training with `--data both`.
 - **Input and augmentation:** 384×256 letterboxed input, with random flips, ±10° rotation, 0.8–1.2
   scaling, shifts and HSV colour jitter.
 - **Loss:** cross-entropy weighted by inverse square-root class frequency, plus a soft Dice loss
@@ -178,19 +183,20 @@ vision on top of the segmentation:
 
 ## 5. Results and analysis
 
-_Fill in from `results/` after running `notebooks/02_train_on_kaggle.ipynb`._
+Tables are generated from `results/*.csv` with `python -m src.report_tables`; rerun it after each training or evaluation run.
 
 ### 5.1 Segmentation (test set)
 
-ATR test split (first 200 of the 1,772 test images; mIoU is over all 6 classes including
-background, garment mIoU over the 5 garment classes):
+<!-- auto:seg -->
+ATR test split, 200 images:
 
 | Method | mIoU | Garment mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
 |---|---|---|---|---|---|---|---|---|
 | Baseline 1: classical, no skin removal | 0.245 | 0.133 | 0.772 | 0.262 | 0.216 | 0.000 | 0.014 | 0.175 |
 | Baseline 1: classical, with skin removal | 0.254 | 0.137 | 0.807 | 0.273 | 0.237 | 0.000 | 0.016 | 0.161 |
-| **Our U-Net (scratch)** | | | | | | | | |
-| Baseline 2: VLM teacher | | | | | | | | |
+| **Our U-Net (scratch)** |  |  |  |  |  |  |  |  |
+| Baseline 2: VLM teacher |  |  |  |  |  |  |  |  |
+<!-- /auto -->
 
 **Classical baseline:** The first run showed that GrabCut keeps the whole person, while ATR counts skin
 (face, arms, legs) as background. We added a classic YCrCb skin threshold (keeping any garment that
@@ -198,24 +204,25 @@ is mostly skin-coloured, so beige and peach clothes survive). This raised pixel 
 to 0.807 and improved the upper and lower classes. The rules approach stays limited, though: it
 cannot predict `dress` at all (IoU 0), and colour-based dupatta detection rarely matches ATR's
 narrow scarves (IoU 0.016). This motivates the learned student model.
-| B our U-Net | | | | | | | |
-| C teacher | | | | | | | |
 
 ### 5.2 Garment type and pattern
 
+<!-- auto:classifier -->
 | Model | Type acc. | Type macro-F1 | Pattern acc. | Pattern macro-F1 |
 |---|---|---|---|---|
-| Our CNN (scratch) | | | | |
-| HOG + SVM | | | | |
-| Qwen3-VL zero-shot | | | | |
+| **Our CNN (scratch)** |  |  |  |  |
+| HOG + SVM |  |  |  |  |
+<!-- /auto -->
 
 ### 5.3 Speed
 
-| Method | Seconds/image (T4) | FPS (T4) | Seconds/image (CPU) | FPS (CPU) |
+<!-- auto:speed -->
+| Method | Seconds/image (GPU) | FPS (GPU) | Seconds/image (CPU) | FPS (CPU) |
 |---|---|---|---|---|
-| Baseline 1: classical | | | | |
-| **Our U-Net** | | | | |
-| Baseline 2: VLM teacher | | | — | — |
+| Baseline 1: classical |  |  |  |  |
+| **Our U-Net (scratch)** |  |  |  |  |
+| Baseline 2: VLM teacher |  |  |  |  |
+<!-- /auto -->
 
 ### 5.4 Failure analysis
 
@@ -244,11 +251,13 @@ Still to check for our U-Net, grouping the bad cases by cause:
 We ran 300 held-out Fashion Product Images queries against a 4,825-product index (k = 5). A hit
 counts as correct when it has the same article type, the same catalogue colour, or both:
 
+<!-- auto:shop -->
 | Features | Type P@5 | Colour P@5 | Type and colour P@5 |
 |---|---|---|---|
-| Colour only (LAB histogram) | 0.494 | 0.407 | 0.265 |
-| Shape only (HOG) | 0.795 | 0.185 | 0.161 |
-| **Colour + shape (ours)** | 0.629 | **0.419** | **0.324** |
+| colour only | 0.494 | 0.407 | 0.265 |
+| shape (HOG) only | 0.795 | 0.185 | 0.161 |
+| **colour + shape (HOG) (ours)** | 0.629 | 0.419 | 0.324 |
+<!-- /auto -->
 
 Each signature captures a different half of "similar": HOG finds the right kind of garment, and
 the LAB histogram finds the right colour. Combining them gives the best match on both together, a
