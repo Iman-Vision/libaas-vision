@@ -92,3 +92,14 @@ def test_benchmark_and_merge(tmp_path):
     rows = ev.merge_speed_rows(path, [{"approach": "A", "device": "T4", "fps": 3}])
     assert sorted((r["device"], str(r["fps"])) for r in rows) == [("CPU", "2"), ("T4", "3")]
     assert "CPU" in ev.device_name("cpu")
+
+
+def test_merge_rows_by_approach_keeps_other_methods(tmp_path):
+    import csv
+    path = tmp_path / "seg.csv"
+    ev.merge_rows_by_approach(path, [{"approach": "A", "miou": "0.25"}])
+    ev.merge_rows_by_approach(path, [{"approach": "B", "miou": "0.5"}])
+    rows = ev.merge_rows_by_approach(path, [{"approach": "A", "miou": "0.3"}])
+    assert sorted((r["approach"], r["miou"]) for r in rows) == [("A", "0.3"), ("B", "0.5")]
+    with open(path, encoding="utf-8") as f:
+        assert len(list(csv.DictReader(f))) == 2
