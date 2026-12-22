@@ -44,6 +44,14 @@ def split_names(names, ratios=(0.7, 0.15, 0.15), seed=42):
     return {"train": pick(order[:a]), "val": pick(order[a:b]), "test": pick(order[b:])}
 
 
+def labelled_ids(mask_dir):
+    """Photo ids that already have a teacher mask (from an earlier run)."""
+    mask_dir = Path(mask_dir)
+    if not mask_dir.exists():
+        return set()
+    return {int(p.stem[3:]) for p in mask_dir.glob("pk_*.png") if p.stem[3:].isdigit()}
+
+
 def fetch(i, out_dir):
     path = out_dir / f"pk_{i:05d}.jpg"
     if path.exists() and path.stat().st_size > 0:
@@ -71,7 +79,8 @@ def main():
     parser.add_argument("--masks", default=None,
                         help="write splits only for photos that have a teacher mask here")
     args = parser.parse_args()
-    ids = sample_ids(args.n)
+    # always keep photos labelled in earlier runs, so no teacher label is ever wasted
+    ids = sorted(set(sample_ids(args.n)) | labelled_ids(Path(cfg["paths"]["pk"]) / "masks"))
     names = [f"pk_{i:05d}.jpg" for i in ids]
     if not args.splits_only:
         out = Path(cfg["paths"]["pk"]) / "images"
