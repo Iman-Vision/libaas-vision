@@ -1,5 +1,6 @@
 # Data: images and masks live in shared Google Drive, never in git
 data/raw/
+local_data/
 data/masks/
 data/fashion_product_images/
 *.jpg
