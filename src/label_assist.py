@@ -254,7 +254,11 @@ def main():
     coco = CocoWriter(classes)
     log = []
 
+    skipped = []
     for i, path in enumerate(paths, 1):
+        mask_path = out_dir / "masks" / f"{path.stem}.png"
+        if mask_path.exists():            # resumable: already labelled in an earlier session
+            continue
         bgr = cv2.imread(str(path))
         if bgr is None:
             print(f"[{i}/{len(paths)}] skip unreadable {path.name}")
@@ -263,16 +267,22 @@ def main():
         answer = boxer.raw_answer(rgb)
         boxes = parse_boxes(answer, rgb.shape[1], rgb.shape[0])
         masks = segmenter.masks(rgb, boxes) if boxes else {}
+        if not any(g in masks for g in ("upper", "dress")):
+            # no main garment (e.g. a jewellery close-up): writing an all-background mask
+            # would teach the student wrong things, so the photo is left out
+            skipped.append(path.name)
+            print(f"[{i}/{len(paths)}] {path.name}: no outfit found, skipped")
+            continue
 
-        cv2.imwrite(str(out_dir / "masks" / f"{path.stem}.png"),
-                    masks_to_index(masks, rgb.shape, classes))
+        cv2.imwrite(str(mask_path), masks_to_index(masks, rgb.shape, classes))
         coco.add(path.name, rgb.shape[1], rgb.shape[0], masks)
         log.append({"file": path.name, "answer": answer, "boxes": boxes})
         print(f"[{i}/{len(paths)}] {path.name}: {', '.join(g for g, _ in boxes) or 'no boxes'}")
 
     coco.save(out_dir / "annotations_coco.json")
     (out_dir / "vlm_answers.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
-    print(f"Saved {len(log)} pre-labels to {out_dir}")
+    (out_dir / "skipped.txt").write_text("".join(s + "\n" for s in skipped), encoding="utf-8")
+    print(f"Saved {len(log)} pre-labels to {out_dir} ({len(skipped)} photos without an outfit)")
 
 
 if __name__ == "__main__":

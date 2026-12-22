@@ -1,0 +1,5 @@
+approach,device,seconds_mean,seconds_std,seconds_median,fps,images
+A,Tesla T4,3.0169,1.4994,2.7099,0.3315,30
+B,Tesla T4,0.2747,0.0176,0.2751,3.6406,30
+A,"CPU (AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD)",2.1805,1.1194,1.8914,0.4586,20
+B,"CPU (AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD)",0.4964,0.055,0.4982,2.0144,20

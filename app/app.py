@@ -1,4 +1,4 @@
-"""Gradio demo for the Pakistani Outfit Decomposer.
+"""Gradio demo for Libaas Vision (outfit decomposer).
 
 Run from the repo root:
     python -m app.app            # local
@@ -19,6 +19,7 @@ from src.config import load_config
 from src.harmony import outfit_harmony, suggest_colours
 from src.output import catalogue_entry, garment_crops, legend
 from src.pipeline import Models, run_pipeline
+from src.privacy import blur_faces  # noqa: F401  (also used by tests as app.blur_faces)
 from src.recolor import recolor
 from src import shop
 
@@ -46,26 +47,6 @@ def to_bgr(image_rgb):
 
 def to_rgb(image_bgr):
     return cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-
-
-_FACES = None
-
-
-def blur_faces(image_bgr):
-    """Blur detected faces (OpenCV Haar cascade) before anything else sees the image."""
-    global _FACES
-    if _FACES is None:
-        _FACES = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
-    out = image_bgr.copy()
-    min_side = max(24, min(gray.shape) // 20)
-    for (x, y, w, h) in _FACES.detectMultiScale(gray, 1.1, 5, minSize=(min_side, min_side)):
-        pad = int(0.15 * w)
-        x1, y1 = max(0, x - pad), max(0, y - pad)
-        x2, y2 = min(out.shape[1], x + w + pad), min(out.shape[0], y + h + pad)
-        k = max(15, (w // 2) | 1)
-        out[y1:y2, x1:x2] = cv2.GaussianBlur(out[y1:y2, x1:x2], (k, k), 0)
-    return out
 
 
 def swatches_html(record):
@@ -213,52 +194,138 @@ def demo_examples():
     return [[str(folder / n)] for n in DEMO_IMAGES if (folder / n).exists()]
 
 
+CSS = """
+.lv-hero {padding: 22px 26px; border-radius: 14px; color: #fff;
+          background: linear-gradient(120deg, #5b1a3a 0%, #8e2c57 45%, #c46a3c 100%);}
+.lv-hero h1 {margin: 0 0 6px 0; font-size: 30px; letter-spacing: .3px;}
+.lv-hero p {margin: 0; opacity: .92; font-size: 15px;}
+.lv-chip {display: inline-block; padding: 3px 10px; margin: 8px 6px 0 0; border-radius: 999px;
+          background: rgba(255,255,255,.18); font-size: 12px;}
+.lv-note {font-size: 13px; opacity: .8;}
+footer {display: none !important;}
+"""
+
+
+def hero_html():
+    chips = "".join(f'<span class="lv-chip">{c}</span>' for c in
+                    ["upper", "lower", "dress", "dupatta / scarf", "footwear"])
+    return ('<div class="lv-hero"><h1>Libaas Vision</h1>'
+            "<p>Upload or snap an outfit, eastern or western. Our own U-Net, trained from scratch, "
+            "splits it into garments, then reads colours, type and style.</p>" + chips + "</div>")
+
+
+def model_status_html():
+    """What is trained on this machine, for the 'How it works' tab."""
+    from pathlib import Path
+    rows = []
+    for label, key, how in [
+        ("Garment segmentation (our U-Net)", "unet_weights", "Kaggle notebook"),
+        ("Garment type and pattern (our CNN)", "classifier_weights", "train_classifier.bat"),
+    ]:
+        path = Path(CFG["models"][key])
+        ok = path.exists()
+        state = "ready" if ok else f"not trained yet ({how})"
+        colour = "#2e7d32" if ok else "#b26a00"
+        rows.append(f"<tr><td>{label}</td><td style='color:{colour}'><b>{state}</b></td></tr>")
+    idx = shop.default_index_path(CFG)
+    rows.append("<tr><td>Shop-the-look index</td><td style='color:%s'><b>%s</b></td></tr>" % (
+        ("#2e7d32", "ready") if idx.exists() else ("#b26a00", "not built (build_shop_index.bat)")))
+    return "<table style='width:100%'>" + "".join(rows) + "</table>"
+
+
+HOW_IT_WORKS = """
+### Pipeline
+**photo → pre-processing → our U-Net → clean-up → colours, type, style → overlay, crops, JSON → Style Studio**
+
+1. **Pre-processing**: resize, bilateral filter (removes noise, keeps edges), CLAHE on the LAB
+   lightness channel (evens out lighting), person detection (HOG).
+2. **Segmentation, our model**: a U-Net trained **from random weights** labels every pixel as
+   one of 6 classes.
+3. **Post-processing**: remove small blobs, fill holes, resolve overlaps, smooth edges.
+4. **Attributes**: dominant colours by k-means in LAB; garment type and pattern by **our own CNN**
+   (also trained from scratch); Grad-CAM shows where the CNN looked.
+5. **Style Studio**: recolour a garment with its texture kept, an explainable colour-harmony
+   score, and similar products from a catalogue.
+
+### Classes
+| # | Class | Eastern | Western |
+|---|---|---|---|
+| 0 | background | | |
+| 1 | upper | kameez, kurta | shirt, top, t-shirt, jacket |
+| 2 | lower | shalwar, churidar | trousers, jeans, skirt, shorts |
+| 3 | dress | frock, maxi | dress |
+| 4 | dupatta | dupatta, shawl | scarf, stole |
+| 5 | footwear | khussa, sandals | shoes, heels |
+
+### How it was trained
+- **U-Net**: 17,706 ATR street photos with human-drawn masks, mapped to the 6 classes; Dice +
+  cross-entropy loss; a Qwen3-VL + SAM "teacher" can label our own photos for more training.
+- **Garment CNN**: Fashion Product Images, 19 garment types and 5 patterns.
+- **Compared with** a classical pipeline (GrabCut, edges, k-means) and the VLM teacher: see the report.
+
+**Privacy**: faces are blurred by default; webcam frames are never saved.
+"""
+
+
 def build_ui():
-    with gr.Blocks(title="Pakistani Outfit Decomposer", delete_cache=(300, 300)) as demo:
-        gr.Markdown("# Pakistani Outfit Decomposer\n"
-                    "Splits an outfit photo, eastern or western, into **upper, lower, dress, dupatta/scarf and footwear**, with colours, type and style.")
-        with gr.Row():
-            with gr.Column():
-                image = gr.Image(sources=["upload", "webcam"], type="numpy", label="Outfit photo")
-                gr.Markdown(model_note())
-                with gr.Row():
-                    blur = gr.Checkbox(value=True, label="Blur faces")
-                    gradcam = gr.Checkbox(value=False, label="Grad-CAM (needs classifier)")
-                run = gr.Button("Decompose", variant="primary")
-                examples = demo_examples()
-                if examples:
-                    gr.Examples(examples, inputs=[image], label="Try an example")
-                gr.Image(to_rgb(legend(CFG["classes"])), label="Legend", interactive=False,
-                         height=130)
-            with gr.Column():
-                overlay = gr.Image(type="numpy", label="Garment masks", format="png")
-                catalogue = gr.Textbox(label="Catalogue entry (ready for a product listing)",
-                                       lines=3, interactive=False)
-                swatches = gr.HTML(label="Colours and type")
-        with gr.Row():
-            crops = gr.Gallery(label="Garment crops", columns=4, height=260)
-            heatmaps = gr.Gallery(label="Grad-CAM", columns=4, height=260)
+    with gr.Blocks(title="Libaas Vision", delete_cache=(300, 300)) as demo:
+        gr.HTML(hero_html())
         state = gr.State(None)
-        gr.Markdown("## Style Studio\nWhat a shop or a shopper can do once the outfit is decomposed.")
-        with gr.Row():
-            with gr.Column():
-                gr.Markdown("### Colour harmony")
-                harmony = gr.HTML()
-            with gr.Column():
-                gr.Markdown("### Try another colour (texture kept)")
-                rc_garment = gr.Dropdown(label="Garment", choices=[])
+        with gr.Tabs():
+            with gr.Tab("1 · Decompose"):
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=4):
+                        image = gr.Image(sources=["upload", "webcam"], type="numpy",
+                                         label="Outfit photo", height=420)
+                        with gr.Row():
+                            blur = gr.Checkbox(value=True, label="Blur faces")
+                            gradcam = gr.Checkbox(value=False, label="Show Grad-CAM")
+                        run = gr.Button("Decompose outfit", variant="primary", size="lg")
+                        gr.Markdown(model_note(), elem_classes="lv-note")
+                        examples = demo_examples()
+                        if examples:
+                            gr.Examples(examples, inputs=[image], label="Try an example")
+                    with gr.Column(scale=5):
+                        overlay = gr.Image(type="numpy", label="Garments found", format="png",
+                                           height=420)
+                        gr.Image(to_rgb(legend(CFG["classes"])), show_label=False,
+                                 interactive=False, height=110, container=False)
                 with gr.Row():
-                    rc_colour = gr.ColorPicker(value="#1f3a93", label="New colour")
-                    rc_strength = gr.Slider(0, 1, value=0.7, step=0.05,
-                                            label="Match brightness of new colour")
-                rc_button = gr.Button("Recolour")
-                rc_out = gr.Image(type="numpy", label="Recoloured", format="png")
-        gr.Markdown("### Shop the look: similar catalogue products")
-        with gr.Row():
-            sh_garment = gr.Dropdown(label="Garment", choices=[], scale=1)
-            sh_button = gr.Button("Find similar", scale=1)
-        sh_out = gr.Gallery(label="Similar products", columns=8, height=220)
-        record = gr.JSON(label="Outfit record (JSON)")
+                    with gr.Column(scale=5):
+                        catalogue = gr.Textbox(label="Catalogue entry", lines=3,
+                                               interactive=False)
+                        swatches = gr.HTML(label="Colours and type")
+                    with gr.Column(scale=4):
+                        crops = gr.Gallery(label="Garment crops", columns=4, height=230)
+                        heatmaps = gr.Gallery(label="Grad-CAM: where the CNN looked",
+                                              columns=4, height=230)
+                with gr.Accordion("Outfit record (JSON)", open=False):
+                    record = gr.JSON(show_label=False)
+            with gr.Tab("2 · Style Studio"):
+                gr.Markdown("Decompose a photo first, then play with it here.")
+                with gr.Row(equal_height=False):
+                    with gr.Column():
+                        gr.Markdown("#### Colour harmony")
+                        harmony = gr.HTML("<p class='lv-note'>No outfit yet.</p>")
+                    with gr.Column():
+                        gr.Markdown("#### Try another colour (texture kept)")
+                        rc_garment = gr.Dropdown(label="Garment", choices=[])
+                        with gr.Row():
+                            rc_colour = gr.ColorPicker(value="#1f3a93", label="New colour")
+                            rc_strength = gr.Slider(0, 1, value=0.7, step=0.05,
+                                                    label="Match brightness")
+                        rc_button = gr.Button("Recolour", variant="primary")
+                        rc_out = gr.Image(type="numpy", label="Recoloured", format="png",
+                                          height=360)
+                gr.Markdown("#### Shop the look: similar catalogue products")
+                with gr.Row():
+                    sh_garment = gr.Dropdown(label="Garment", choices=[], scale=2)
+                    sh_button = gr.Button("Find similar", variant="primary", scale=1)
+                sh_out = gr.Gallery(show_label=False, columns=8, height=230)
+            with gr.Tab("3 · How it works"):
+                gr.Markdown("#### What is trained on this machine")
+                gr.HTML(model_status_html())
+                gr.Markdown(HOW_IT_WORKS)
         run.click(process, inputs=[image, blur, gradcam],
                   outputs=[overlay, crops, heatmaps, swatches, catalogue, record, harmony,
                            state, rc_garment, sh_garment])
@@ -272,8 +339,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--share", action="store_true")
     parser.add_argument("--port", type=int, default=7860)
+    parser.add_argument("--open", action="store_true", help="open the browser automatically")
     args = parser.parse_args()
-    build_ui().launch(share=args.share, server_port=args.port)
+    build_ui().launch(share=args.share, server_port=args.port, css=CSS, inbrowser=args.open,
+                      theme=gr.themes.Soft(primary_hue="rose", secondary_hue="orange"))
 
 
 if __name__ == "__main__":
