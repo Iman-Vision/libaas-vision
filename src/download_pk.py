@@ -5,7 +5,8 @@ photos collected from Pakistani fashion e-commerce sites, openrail licence on th
 the photos themselves belong to the brands, so they are used for research only and are never
 committed or redistributed).
 
-A fixed random sample (seed 42) is taken, so every machine downloads the same files, and
+A fixed random sample (seed 42) is taken, so every machine downloads the same files (and a
+larger --n contains every photo of a smaller one), and
 data/splits/pk/{train,val,test}.txt (70/15/15) are written. The images carry no brand field, so
 the split is random per photo: photos from one brand shoot can land in train and test, which
 is stated as a limitation in the report.
@@ -29,7 +30,10 @@ TOTAL = 10000                      # files are train/1.jpg ... train/10000.jpg
 
 
 def sample_ids(n, seed=42, total=TOTAL):
-    return sorted(np.random.default_rng(seed).choice(np.arange(1, total + 1), n, replace=False))
+    """The first n of one fixed shuffle: a bigger sample always contains a smaller one, so
+    growing from 800 to 4000 photos reuses every label the teacher already made."""
+    order = np.random.default_rng(seed).permutation(np.arange(1, total + 1))
+    return sorted(int(i) for i in order[:n])
 
 
 def split_names(names, ratios=(0.7, 0.15, 0.15), seed=42):

@@ -11,3 +11,7 @@ def test_split_names_disjoint_70_15_15():
     s = dp.split_names(names)
     assert [len(s[k]) for k in ("train", "val", "test")] == [70, 15, 15]
     assert not (set(s["train"]) & set(s["test"])) and sorted(sum(s.values(), [])) == sorted(names)
+
+
+def test_bigger_sample_contains_smaller():
+    assert set(dp.sample_ids(800)) <= set(dp.sample_ids(4000))
