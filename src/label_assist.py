@@ -15,6 +15,7 @@ Usage (Colab, T4):
 
 import argparse
 import json
+import time
 import re
 from pathlib import Path
 
@@ -238,6 +239,8 @@ def main():
     parser.add_argument("--out", default=str(Path(cfg["paths"]["drive_root"]) / "data" / "prelabels"))
     parser.add_argument("--limit", type=int, default=None, help="only the first N images")
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--minutes", type=float, default=None,
+                        help="stop labelling after this many minutes (rerun to continue)")
     args = parser.parse_args()
 
     classes = cfg["classes"]
@@ -254,11 +257,17 @@ def main():
     coco = CocoWriter(classes)
     log = []
 
-    skipped = []
+    skipped_file = out_dir / "skipped.txt"
+    skipped = skipped_file.read_text(encoding="utf-8").split() if skipped_file.exists() else []
+    seen_skipped = set(skipped)
+    deadline = time.time() + args.minutes * 60 if args.minutes else None
     for i, path in enumerate(paths, 1):
         mask_path = out_dir / "masks" / f"{path.stem}.png"
-        if mask_path.exists():            # resumable: already labelled in an earlier session
+        if mask_path.exists() or path.name in seen_skipped:   # done in an earlier session
             continue
+        if deadline and time.time() > deadline:
+            print(f"Time limit reached after {args.minutes:g} minutes; rerun to continue.")
+            break
         bgr = cv2.imread(str(path))
         if bgr is None:
             print(f"[{i}/{len(paths)}] skip unreadable {path.name}")

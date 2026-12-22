@@ -300,6 +300,10 @@ def segment(image, model, size=INPUT_SIZE, enhance=True):
     img = enhance_for_model(image) if enhance else image
     boxed, _, (top, left, nh, nw) = letterbox(img, None, size)
     device = next(model.parameters()).device
-    logits = model(to_tensor(boxed)[None].to(device))[:, :, top:top + nh, left:left + nw]
+    x = to_tensor(boxed)[None].to(device)
+    # test-time flip: average the prediction with that of the mirrored photo (our classes
+    # have no left/right), which smooths edges and fixes one-sided mistakes
+    logits = model(x).softmax(1) + model(x.flip(-1)).softmax(1).flip(-1)
+    logits = logits[:, :, top:top + nh, left:left + nw]
     logits = F.interpolate(logits, size=(h, w), mode="bilinear", align_corners=False)
     return logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)

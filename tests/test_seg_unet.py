@@ -121,3 +121,15 @@ def test_training_resumes_from_saved_state(tmp_path):
     best2, hist2 = train_unet.train(ds, ds, out, epochs=3, batch=2, base=8, device="cpu",
                                     workers=0)
     assert [h["epoch"] for h in hist2] == [1, 2, 3]      # continued, not restarted
+
+
+def test_train_scores_each_validation_set(tmp_path):
+    import torch
+    from torch.utils.data import TensorDataset
+    from src import train_unet
+    ds = TensorDataset(torch.rand(4, 3, 64, 64), torch.randint(0, 6, (4, 64, 64)))
+    train_unet.class_pixel_counts = lambda d, n_classes=6, **k: np.ones(n_classes, np.int64)
+    best, hist = train_unet.train(ds, {"atr": ds, "pk": ds}, tmp_path / "u.pt", epochs=1,
+                                  batch=2, base=8, device="cpu", workers=0)
+    assert "val_miou_atr" in hist[0] and "val_miou_pk" in hist[0]
+    assert abs(hist[0]["val_miou"] - (hist[0]["val_miou_atr"] + hist[0]["val_miou_pk"]) / 2) < 1e-9

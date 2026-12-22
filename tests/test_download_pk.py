@@ -22,3 +22,11 @@ def test_labelled_ids_reads_mask_names(tmp_path):
         (tmp_path / n).write_bytes(b"")
     assert dp.labelled_ids(tmp_path) == {12, 9999}
     assert dp.labelled_ids(tmp_path / "missing") == set()
+
+
+def test_grow_splits_keeps_old_test_set():
+    old = {"train": ["a.jpg", "b.jpg"], "val": ["c.jpg"], "test": ["d.jpg"]}
+    names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"] + [f"n{i}.jpg" for i in range(20)]
+    s = dp.grow_splits(names, old)
+    assert "d.jpg" in s["test"] and "c.jpg" in s["val"] and {"a.jpg", "b.jpg"} <= set(s["train"])
+    assert sorted(sum(s.values(), [])) == sorted(names)

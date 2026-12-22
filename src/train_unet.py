@@ -108,7 +108,10 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
 
     train_dl = DataLoader(train_ds, batch_size=batch, shuffle=True, num_workers=workers,
                           drop_last=len(train_ds) > batch)
-    val_dl = DataLoader(val_ds, batch_size=batch, num_workers=workers)
+    # several validation sets (e.g. western and Pakistani): each is scored on its own and the
+    # best checkpoint is the one with the best MEAN, so neither group can be forgotten
+    val_sets = val_ds if isinstance(val_ds, dict) else {"val": val_ds}
+    val_dls = {k: DataLoader(v, batch_size=batch, num_workers=workers) for k, v in val_sets.items()}
 
     best, since_best, history, start = -1.0, 0, [], 1
     out_path = Path(out_path)
@@ -133,10 +136,15 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
             break
         t0 = time.time()
         tr_loss, tr_miou, _ = run_epoch(model, train_dl, loss_fn, device, optimizer, scaler)
-        va_loss, va_miou, va_iou = run_epoch(model, val_dl, loss_fn, device)
+        per_set = {k: run_epoch(model, dl, loss_fn, device) for k, dl in val_dls.items()}
+        va_loss = float(np.mean([r[0] for r in per_set.values()]))
+        va_miou = float(np.mean([r[1] for r in per_set.values()]))
+        va_iou = np.mean([r[2] for r in per_set.values()], axis=0).tolist()
         scheduler.step()
         history.append({"epoch": epoch, "train_loss": tr_loss, "train_miou": tr_miou,
                         "val_loss": va_loss, "val_miou": va_miou,
+                        **({f"val_miou_{k}": r[1] for k, r in per_set.items()}
+                           if len(per_set) > 1 else {}),
                         **{f"val_iou_{c}": v for c, v in zip(CLASSES, va_iou)}})
         flag = ""
         if va_miou > best:
@@ -152,8 +160,9 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
                     "history": history}, last)
         write_history(history, history_path)
         epoch_seconds = time.time() - t0
+        groups = "  ".join(f"{k} {r[1]:.3f}" for k, r in per_set.items()) if len(per_set) > 1 else ""
         print(f"epoch {epoch:3d}  loss {tr_loss:.3f}/{va_loss:.3f}  "
-              f"mIoU {tr_miou:.3f}/{va_miou:.3f}  {epoch_seconds:.0f}s{flag}", flush=True)
+              f"mIoU {tr_miou:.3f}/{va_miou:.3f}  {groups}  {epoch_seconds:.0f}s{flag}", flush=True)
         if since_best >= patience:
             print(f"No val improvement for {patience} epochs, stopping")
             break
@@ -192,13 +201,13 @@ def main():
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
     sources = {"both": ["outfits", "atr"]}.get(args.data, args.data.split(","))
-    train_parts, val_parts = [], []
+    train_parts, val_parts = [], {}
     if "outfits" in sources:
         images = cfg["paths"]["raw_images"]
         masks = [cfg["paths"]["masks"]] + ([] if args.hand_only else [cfg["paths"]["teacher_masks"]])
         if (splits / "train.txt").exists():
             train_parts.append(OutfitDataset(splits / "train.txt", images, masks, train=True))
-            val_parts.append(OutfitDataset(splits / "val.txt", images, masks))
+            val_parts["outfits"] = OutfitDataset(splits / "val.txt", images, masks)
         elif sources == ["outfits"]:
             raise SystemExit("No data/splits/train.txt yet: run src.make_splits first")
         else:
@@ -210,17 +219,19 @@ def main():
         ds = OutfitDataset(splits / name / "train.txt", root / "images", root / "masks",
                            train=True, cache=False)
         train_parts += [ds] * (args.pk_repeat if name == "pk" else 1)
-        val_parts.append(OutfitDataset(splits / name / "val.txt", root / "images",
-                                       root / "masks", cache=False))
+        val_parts[name] = OutfitDataset(splits / name / "val.txt", root / "images",
+                                        root / "masks", cache=False)
     if not train_parts:
         raise SystemExit(f"No training data for --data {args.data}")
     train_ds = train_parts[0] if len(train_parts) == 1 else ConcatDataset(train_parts)
-    val_ds = val_parts[0] if len(val_parts) == 1 else ConcatDataset(val_parts)
     if args.limit:
         rng = np.random.default_rng(0)
         train_ds = Subset(train_ds, rng.permutation(len(train_ds))[:args.limit].tolist())
-        val_ds = Subset(val_ds, rng.permutation(len(val_ds))[:max(50, args.limit // 8)].tolist())
-    print(f"train {len(train_ds)} images, val {len(val_ds)} images")
+        val_parts = {k: Subset(v, rng.permutation(len(v))[:max(50, args.limit // 8)].tolist())
+                     for k, v in val_parts.items()}
+    val_ds = next(iter(val_parts.values())) if len(val_parts) == 1 else val_parts
+    print(f"train {len(train_ds)} images, val " +
+          ", ".join(f"{k} {len(v)}" for k, v in val_parts.items()))
     train(train_ds, val_ds, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr,
           base=args.base, workers=args.workers,
           history_path=REPO_ROOT / "results" / "unet_history.csv",

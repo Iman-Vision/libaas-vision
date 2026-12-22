@@ -64,9 +64,20 @@ def fetch(i, out_dir):
         return False
 
 
+def grow_splits(names, old):
+    """Keep every photo already in a split where it was (so the test set stays the same
+    across runs and results stay comparable); split only the new photos 70/15/15."""
+    placed = {n: s for s, files in old.items() for n in files}
+    new = split_names([n for n in names if n not in placed])
+    out = {s: [n for n in names if placed.get(n) == s] for s in ("train", "val", "test")}
+    return {s: sorted(out[s] + new[s]) for s in out}
+
+
 def write_splits(names, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
-    for split, files in split_names(names).items():
+    old = {s: (out_dir / f"{s}.txt").read_text(encoding="utf-8").split()
+           for s in ("train", "val", "test") if (out_dir / f"{s}.txt").exists()}
+    for split, files in grow_splits(names, old).items():
         (out_dir / f"{split}.txt").write_text("".join(f + "\n" for f in files), encoding="utf-8")
         print(f"{split:5s}: {len(files)} photos")
 
