@@ -86,16 +86,24 @@ def segment(pre, approach, models, classes):
 
 
 def guess_style(index, classes, tags):
-    """Eastern / Western / Fusion. Uses the classifier's garment types when available;
-    otherwise only a visible dupatta over an upper garment is taken as a sign of an
-    eastern outfit."""
-    if tags:
-        from src.garment_classifier import outfit_style
-        return outfit_style(t["type"] for t in tags.values())
+    """Eastern / Western / Fusion by votes: each classified garment type votes for its style,
+    and a dupatta found by the segmentation over an upper garment or dress counts as two
+    eastern votes (a long draped dupatta is the clearest sign of an eastern outfit, and the
+    classifier sees only one crop at a time)."""
+    from src.garment_classifier import TYPE_STYLE
     present = {classes[i] for i in set(index.ravel().tolist()) if i > 0}
-    if {"dupatta", "upper"} <= present:
+    votes = {"Eastern": 0, "Western": 0}
+    for garment, tag in (tags or {}).items():
+        style = TYPE_STYLE.get(tag["type"])
+        if style and not (garment == "dupatta" and style == "Western"):
+            votes[style] += 1
+    if "dupatta" in present and present & {"upper", "dress"}:
+        votes["Eastern"] += 2
+    if votes["Eastern"] > votes["Western"]:
         return "Eastern"
-    return None
+    if votes["Western"] > votes["Eastern"]:
+        return "Western"
+    return "Fusion" if votes["Eastern"] else None
 
 
 def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with_gradcam=False,

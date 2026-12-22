@@ -60,3 +60,13 @@ def test_postprocess_from_dict():
     speck = np.zeros((100, 100), bool); speck[2:4, 2:4] = True
     out = pp.postprocess({"upper": k, "lower": s, "footwear": speck}, CLASSES, min_area=50)
     assert out[31, 41] == 1 and out[57, 50] == 2 and out[3, 3] == 0
+
+
+def test_keep_person_regions_drops_far_blob_keeps_second_person():
+    from src.postprocess import keep_person_regions
+    idx = np.zeros((200, 300), np.uint8)
+    idx[20:180, 20:80] = 1          # person 1
+    idx[20:170, 200:255] = 1        # person 2 (similar size): kept
+    idx[10:20, 140:150] = 1         # small far blob (flowers): dropped
+    out = keep_person_regions(idx)
+    assert out[100, 50] == 1 and out[100, 220] == 1 and out[15, 145] == 0
