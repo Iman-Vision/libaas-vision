@@ -58,20 +58,14 @@ with the classical baseline (no learning) and the VLM teacher (upper reference).
 
 ## Quick start on Windows: double-click `run.bat`
 
-`run.bat` does everything that is still missing, skips what is already done, then opens the
-demo app in the browser:
+`run.bat` installs the packages if they are missing and opens the app in the browser
+(http://localhost:7860). Close its window to stop the app.
 
-1. creates `configs/local.yaml` and installs the packages
-2. downloads Fashion Product Images
-3. trains our garment classifier (about 1 hour the first time; resumes if stopped)
-4. builds and scores the shop-the-look index
-5. evaluates the classical baseline and, once `unet_scratch.pt` is present, our U-Net
-6. refreshes the report's tables, then starts the app
-
-Run it again any time: finished steps are skipped, so it goes straight to the app.
-`python -m src.run_all --status` shows what is done. Data and weights live in `local_data/`
-(ignored by git). Our U-Net is trained on Kaggle (below); put the downloaded `unet_scratch.pt`
-in `local_data/weights/` and the next `run.bat` evaluates it and uses it in the app.
+To set up, train and evaluate everything that is still missing (download data, train the
+classifier, build the shop index, score the models, refresh the report tables), run
+`python -m src.run_all`; finished steps are skipped and `--status` shows what is done. Data and
+weights live in `local_data/` (ignored by git). Our U-Net is trained on Kaggle; put the downloaded
+weights in `local_data/weights/`.
 
 ## Setup
 
