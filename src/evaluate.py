@@ -279,7 +279,11 @@ def cmd_speed(args, cfg):
     models = Models(cfg, device=args.device)
     rows = []
     for approach in args.approach:
-        r = benchmark(approach, images, models, cfg)
+        try:
+            r = benchmark(approach, images, models, cfg)
+        except (FileNotFoundError, RuntimeError) as e:
+            print(f"Skipping {approach}: {e}")
+            continue
         rows.append({"approach": approach, "device": device_name(args.device),
                      **{k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()}})
         print(rows[-1])
@@ -289,9 +293,10 @@ def cmd_speed(args, cfg):
 def seg_data(cfg, data, split):
     """(image names, image dir, mask dir) for our outfit photos or the ATR set."""
     splits = REPO_ROOT / cfg["paths"]["splits"]
-    if data == "atr":
-        atr = Path(cfg["paths"]["atr"])
-        return (splits / "atr" / f"{split}.txt").read_text().split(), atr / "images", atr / "masks"
+    if data in ("atr", "pk"):
+        root = Path(cfg["paths"][data])
+        return ((splits / data / f"{split}.txt").read_text().split(), root / "images",
+                root / "masks")
     return ((splits / f"{split}.txt").read_text().split(), cfg["paths"]["raw_images"],
             cfg["paths"]["masks"])
 
@@ -304,7 +309,11 @@ def cmd_seg(args, cfg):
     models = Models(cfg)
     summary, per_image = [], []
     for approach in args.approach:
-        m, rows = evaluate_segmentation(approach, names, image_dir, mask_dir, models, cfg)
+        try:
+            m, rows = evaluate_segmentation(approach, names, image_dir, mask_dir, models, cfg)
+        except (FileNotFoundError, RuntimeError) as e:     # untrained model / no GPU
+            print(f"Skipping {approach}: {e}")
+            continue
         per_image += rows
         summary.append({"approach": approach, "data": args.data, "split": args.split,
                         "images": len(rows),
@@ -325,7 +334,7 @@ def main():
     p = sub.add_parser("seg", help="segmentation metrics")
     p.add_argument("--approach", nargs="+", default=["A", "B"])
     p.add_argument("--split", default="test")
-    p.add_argument("--data", default="outfits", choices=["outfits", "atr"])
+    p.add_argument("--data", default="outfits", choices=["outfits", "atr", "pk"])
     p.add_argument("--limit", type=int, default=None, help="only the first N test images")
     p = sub.add_parser("attr", help="attribute metrics against hand labels")
     p.add_argument("--approach", nargs="+", default=["A"])
@@ -337,7 +346,7 @@ def main():
     p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     p.add_argument("--split", default="test")
     p.add_argument("--n", type=int, default=20, help="number of images to time")
-    p.add_argument("--data", default="outfits", choices=["outfits", "atr"])
+    p.add_argument("--data", default="outfits", choices=["outfits", "atr", "pk"])
     args = parser.parse_args()
     {"seg": cmd_seg, "attr": cmd_attr, "speed": cmd_speed}[args.cmd](args, cfg)
 

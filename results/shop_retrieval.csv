@@ -1,4 +1,4 @@
 features,encoder,queries,k,type_p@k,colour_p@k,type_and_colour_p@k
-colour only,hog,300,5,0.494,0.407,0.265
-shape only,hog,300,5,0.795,0.185,0.161
-colour + shape,hog,300,5,0.629,0.419,0.324
+colour only,cnn,300,5,0.476,0.459,0.249
+shape only,cnn,300,5,0.891,0.243,0.219
+colour + shape,cnn,300,5,0.729,0.468,0.353

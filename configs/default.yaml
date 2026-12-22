@@ -15,7 +15,8 @@ paths:
   masks: ${paths.drive_root}/data/masks                  # hand-checked (test set, corrections)
   teacher_masks: ${paths.drive_root}/data/prelabels/masks  # written by src.label_assist
   fashion_product_images: ${paths.drive_root}/data/fashion_product_images
-  atr: ${paths.drive_root}/data/atr                       # public, mostly western
+  atr: ${paths.drive_root}/data/atr
+  pk: ${paths.drive_root}/data/pk                    # Pakistani brand photos, teacher-labelled                       # public, mostly western
   weights: ${paths.drive_root}/weights
   metadata: data/metadata.csv
   splits: data/splits

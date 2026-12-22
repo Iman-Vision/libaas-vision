@@ -57,11 +57,32 @@ def seg_table():
     if before:
         out.append(row("Baseline 1: classical, no skin removal", before[0]))
     for code in ("A", "B", "C"):
+        if code == "C" and code not in rows:      # teacher not scored (needs a GPU session)
+            continue
         label = METHOD[code] + (", with skin removal" if code == "A" else "")
         out.append(row(label, rows.get(code, {})))
     n = next((r["images"] for r in rows.values() if r.get("images")), "200")
     head = ["Method", "mIoU", "Garment mIoU", "Pixel acc."] + GARMENTS
     return f"ATR test split, {n} images:\n\n" + table(head, out)
+
+
+def pk_table():
+    """Pakistani test photos (teacher masks as reference): before vs after teacher labels."""
+    before = {r["approach"]: r for r in read_csv("segmentation_pk_before.csv")}
+    after = {r["approach"]: r for r in read_csv("segmentation_pk.csv")}
+
+    def row(label, r):
+        return [label] + [fmt(r.get(k)) for k in ("miou", "miou_garments", "pixel_accuracy")] + \
+            [fmt(r.get(f"iou_{g}")) for g in GARMENTS]
+    out = [row("Baseline 1: classical", before.get("A", after.get("A", {}))),
+           row("Our U-Net, ATR only (western)", before.get("B", {})),
+           row("**Our U-Net, ATR + Pakistani teacher labels**",
+               after.get("B", {}) if before else {})]
+    n = next((r["images"] for r in list(after.values()) + list(before.values())
+              if r.get("images")), "")
+    head = ["Method", "mIoU", "Garment mIoU", "Pixel acc."] + GARMENTS
+    return (f"Pakistani brand photos, test split{f' ({n} images)' if n else ''}, scored against "
+            "the teacher's masks:\n\n" + table(head, out))
 
 
 def classifier_table():
@@ -83,6 +104,8 @@ def speed_table():
     rows = read_csv("speed.csv")
     out = []
     for code in ("A", "B", "C"):
+        if code == "C" and not any(r["approach"] == "C" for r in rows):
+            continue
         gpu = next((r for r in rows if r["approach"] == code and not r["device"].startswith("CPU")), {})
         cpu = next((r for r in rows if r["approach"] == code and r["device"].startswith("CPU")), {})
         out.append([METHOD[code], fmt(gpu.get("seconds_mean")), fmt(gpu.get("fps"), 1),
@@ -102,7 +125,7 @@ def shop_table():
     return table(["Features", "Type P@5", "Colour P@5", "Type and colour P@5"], out)
 
 
-TABLES = {"seg": seg_table, "classifier": classifier_table, "speed": speed_table,
+TABLES = {"seg": seg_table, "pk": pk_table, "classifier": classifier_table, "speed": speed_table,
           "shop": shop_table}
 
 

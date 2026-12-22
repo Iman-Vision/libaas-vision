@@ -1,0 +1,86 @@
+"""Download Pakistani brand outfit photos for the teacher to label.
+
+Source: the Hugging Face dataset `mohummadmahad/pakistani_fashion_dataset` (about 10,000
+photos collected from Pakistani fashion e-commerce sites, openrail licence on the collection;
+the photos themselves belong to the brands, so they are used for research only and are never
+committed or redistributed).
+
+A fixed random sample (seed 42) is taken, so every machine downloads the same files, and
+data/splits/pk/{train,val,test}.txt (70/15/15) are written. The images carry no brand field, so
+the split is random per photo: photos from one brand shoot can land in train and test, which
+is stated as a limitation in the report.
+
+    python -m src.download_pk --n 800            # images to <drive_root>/data/pk/images
+    python -m src.download_pk --n 800 --splits-only
+"""
+
+import argparse
+import concurrent.futures as cf
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+from src.config import REPO_ROOT, load_config
+
+DATASET = "mohummadmahad/pakistani_fashion_dataset"
+URL = f"https://huggingface.co/datasets/{DATASET}/resolve/main/train/{{}}.jpg"
+TOTAL = 10000                      # files are train/1.jpg ... train/10000.jpg
+
+
+def sample_ids(n, seed=42, total=TOTAL):
+    return sorted(np.random.default_rng(seed).choice(np.arange(1, total + 1), n, replace=False))
+
+
+def split_names(names, ratios=(0.7, 0.15, 0.15), seed=42):
+    order = np.random.default_rng(seed).permutation(len(names))
+    a = int(round(ratios[0] * len(names)))
+    b = a + int(round(ratios[1] * len(names)))
+    pick = lambda idx: sorted(names[i] for i in idx)
+    return {"train": pick(order[:a]), "val": pick(order[a:b]), "test": pick(order[b:])}
+
+
+def fetch(i, out_dir):
+    path = out_dir / f"pk_{i:05d}.jpg"
+    if path.exists() and path.stat().st_size > 0:
+        return True
+    try:
+        urllib.request.urlretrieve(URL.format(i), path)
+        return True
+    except Exception as e:
+        print(f"failed {i}: {e}")
+        return False
+
+
+def write_splits(names, out_dir):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for split, files in split_names(names).items():
+        (out_dir / f"{split}.txt").write_text("".join(f + "\n" for f in files), encoding="utf-8")
+        print(f"{split:5s}: {len(files)} photos")
+
+
+def main():
+    cfg = load_config()
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--n", type=int, default=800)
+    parser.add_argument("--splits-only", action="store_true")
+    parser.add_argument("--masks", default=None,
+                        help="write splits only for photos that have a teacher mask here")
+    args = parser.parse_args()
+    ids = sample_ids(args.n)
+    names = [f"pk_{i:05d}.jpg" for i in ids]
+    if not args.splits_only:
+        out = Path(cfg["paths"]["pk"]) / "images"
+        out.mkdir(parents=True, exist_ok=True)
+        with cf.ThreadPoolExecutor(16) as ex:
+            ok = sum(ex.map(lambda i: fetch(i, out), ids))
+        print(f"Downloaded {ok}/{len(ids)} photos to {out}")
+    if args.masks:
+        have = {p.stem for p in Path(args.masks).glob("*.png")}
+        names = [n for n in names if Path(n).stem in have]
+        print(f"{len(names)} photos have a teacher mask")
+    write_splits(names, REPO_ROOT / cfg["paths"]["splits"] / "pk")
+
+
+if __name__ == "__main__":
+    main()
