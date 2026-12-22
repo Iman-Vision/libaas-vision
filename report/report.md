@@ -1,4 +1,4 @@
-# Outfit Decomposer: Garment Segmentation and Attribute Extraction for Eastern and Western Clothing
+# Libaas Vision: Garment Segmentation and Attribute Extraction for Eastern and Western Clothing
 
 **Course:** AIL-304 Computer Vision Lab, BS (AI) 7
 **Instructor:** Amna Iftikhar
@@ -50,16 +50,7 @@ build and judge it: the VLM teacher creates its training labels, and a classical
 no-learning baseline it must beat. Both appear as comparison rows in the results (section 5), as
 the brief requires, but they are not part of the delivered system.
 
-```
-photo ─► pre-processing ─► our U-Net ─► post-processing ─► attributes ─► output ─► Style Studio
-          resize             (trained     blobs, holes      colours        overlay    recolour
-          bilateral filter    from         overlaps          type+pattern   crops      harmony
-          CLAHE (L channel)   scratch)     edge smoothing    style tag      JSON       shop the look
-          person detection                                   Grad-CAM
-
-training:   VLM teacher (Qwen3-VL + SAM) ─► labels ─► our U-Net
-comparison: classical baseline  vs  our U-Net  vs  VLM teacher   (results only)
-```
+![System overview](../results/figures/pipeline.png)
 
 ### 4.2 Garment classes
 
@@ -112,10 +103,10 @@ No training is needed, but the models are large and need a GPU.
   - our own outfit photos labelled by the teacher, where a hand-corrected mask replaces the
     teacher's wherever one exists.
 
-  **In this submission the student was trained on ATR only.** The teacher labelling pipeline
-  (`src/label_assist.py`) is built and unit-tested, but our own eastern photo set was not
-  collected in time, so no teacher labels were used yet. Adding them needs no code changes: label
-  the photos with the teacher and resume training with `--data both`.
+  The student is first trained on ATR alone. The teacher then labels 800 Pakistani brand photos
+  (a public collection of e-commerce photos), and the student is fine-tuned on ATR plus those
+  teacher labels, with each Pakistani photo shown 5 times per epoch so the eastern photos are not
+  drowned out by 14k western ones (section 5.1b). The team's own photos can be added the same way.
 - **Input and augmentation:** 384×256 letterboxed input, with random flips, ±10° rotation, 0.8–1.2
   scaling, shifts and HSV colour jitter.
 - **Loss:** cross-entropy weighted by inverse square-root class frequency, plus a soft Dice loss
@@ -177,7 +168,7 @@ vision on top of the segmentation:
 
 | Dataset | Purpose | Size | Conditions |
 |---|---|---|---|
-| Own outfit photos | Eastern outfits; test set hand-checked | _N_ photos | Brand pages + team photos; varied light and poses; brand-aware 70/15/15 split |
+| Pakistani brand photos (`mohummadmahad/pakistani_fashion_dataset`) | Eastern outfits, labelled by the teacher | 800 sampled of ~10,000 | Brand studio and lifestyle shoots; random 70/15/15 split (no brand field, so one shoot can span splits) |
 | ATR human parsing | Student training and test (mostly western) | 17,706 (14,164 / 1,770 / 1,772) | Full-body street and fashion photos |
 | Fashion Product Images (small) | Type/pattern classifier | 44,072 (clothing and footwear subset used) | Product photos on white backgrounds |
 
@@ -188,41 +179,86 @@ Tables are generated from `results/*.csv` with `python -m src.report_tables`; re
 ### 5.1 Segmentation (test set)
 
 <!-- auto:seg -->
-ATR test split, 200 images:
+ATR test split, 300 images:
 
 | Method | mIoU | Garment mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
 |---|---|---|---|---|---|---|---|---|
 | Baseline 1: classical, no skin removal | 0.245 | 0.133 | 0.772 | 0.262 | 0.216 | 0.000 | 0.014 | 0.175 |
-| Baseline 1: classical, with skin removal | 0.254 | 0.137 | 0.807 | 0.273 | 0.237 | 0.000 | 0.016 | 0.161 |
-| **Our U-Net (scratch)** |  |  |  |  |  |  |  |  |
-| Baseline 2: VLM teacher |  |  |  |  |  |  |  |  |
+| Baseline 1: classical, with skin removal | 0.251 | 0.134 | 0.806 | 0.269 | 0.226 | 0.000 | 0.010 | 0.164 |
+| **Our U-Net (scratch)** | 0.659 | 0.597 | 0.956 | 0.688 | 0.720 | 0.498 | 0.403 | 0.676 |
 <!-- /auto -->
 
-**Classical baseline:** The first run showed that GrabCut keeps the whole person, while ATR counts skin
-(face, arms, legs) as background. We added a classic YCrCb skin threshold (keeping any garment that
-is mostly skin-coloured, so beige and peach clothes survive). This raised pixel accuracy from 0.772
-to 0.807 and improved the upper and lower classes. The rules approach stays limited, though: it
-cannot predict `dress` at all (IoU 0), and colour-based dupatta detection rarely matches ATR's
-narrow scarves (IoU 0.016). This motivates the learned student model.
+![IoU per garment class](../results/figures/iou_per_class.png)
+
+![Qualitative results on ATR test photos (faces blurred)](../results/figures/qualitative.png)
+
+![Our U-Net training curve](../results/figures/training_curve.png)
+
+**Our U-Net versus the classical baseline.** Our U-Net, trained from random weights for 20 epochs,
+reaches **mIoU 0.659** and **95.6% pixel accuracy** on 300 held-out ATR test photos. The classical
+baseline reaches mIoU 0.251 and 80.6%. Over the five garment classes the gap is wider still
+(0.597 vs 0.134, 4.5 times higher). The two classes that rules cannot handle show the
+difference most clearly:
+
+- **dress:** IoU 0.50 vs 0. A one-piece dress looks like a top and skirt of the same colour, and
+  only a learned model can tell them apart from shape.
+- **dupatta/scarf:** IoU 0.40 vs 0.01. A narrow scarf across the body is a thin shape that colour
+  clustering misses.
+
+The training curve shows validation mIoU rising steadily to 0.625 (epoch 18) and then
+levelling off, with no sign of overfitting: training and validation stay within 0.04 of each
+other. More epochs or a wider network would likely add a few points.
+
+**Classical baseline: what skin removal fixed.** The first classical run showed that GrabCut keeps
+the whole person, while ATR counts skin (face, arms, legs) as background. We added a classic YCrCb
+skin threshold, which keeps any garment that is mostly skin-coloured so beige and peach clothes
+survive. This raised pixel accuracy from 0.772 to 0.806 (the "no skin removal" row was scored on the
+first 200 of the same test photos).
+
+### 5.1b Eastern outfits with the VLM teacher (ready, not yet run)
+
+The teacher–student step for eastern clothing is fully built. The Kaggle notebook downloads 800
+Pakistani brand photos (`mohummadmahad/pakistani_fashion_dataset`), labels them with Qwen3-VL + SAM,
+scores the ATR-only U-Net on the held-out Pakistani photos, fine-tunes it on ATR plus the
+teacher's labels, and scores it again. It was not run for this submission because the free GPU
+quota ran out after the main training. It is the first next step (section 7): its before/after
+table measures how much eastern teacher labels add to a model trained only on western photos.
 
 ### 5.2 Garment type and pattern
 
 <!-- auto:classifier -->
+Fashion Product Images test split (1961 images):
+
 | Model | Type acc. | Type macro-F1 | Pattern acc. | Pattern macro-F1 |
 |---|---|---|---|---|
-| **Our CNN (scratch)** |  |  |  |  |
-| HOG + SVM |  |  |  |  |
+| **Our CNN (scratch)** | 0.879 | 0.848 | 0.857 | 0.821 |
+| HOG + SVM | 0.767 | 0.662 | 0.723 | 0.676 |
 <!-- /auto -->
+
+Our CNN, trained from random weights for 15 epochs on a T4 GPU, reaches **87.9% type accuracy
+(macro-F1 0.848)** across 19 garment types, against 76.7% (macro-F1 0.662) for HOG + linear SVM:
+a gain of 11.2 points in accuracy and 0.19 in macro-F1. The gap is largest in macro-F1, so the CNN's
+advantage is on the rarer, visually similar types (kurta vs tunic vs top), where hand-crafted
+gradients carry too little information. On pattern the CNN also leads (macro-F1 0.821 vs 0.676),
+although pattern labels come from keywords in product names and are therefore noisy. A shorter
+run on a laptop CPU (12 epochs, fewer images per type) gave 86.9% type accuracy: most of the
+accuracy comes from the model, not from the GPU.
 
 ### 5.3 Speed
 
 <!-- auto:speed -->
 | Method | Seconds/image (GPU) | FPS (GPU) | Seconds/image (CPU) | FPS (CPU) |
 |---|---|---|---|---|
-| Baseline 1: classical |  |  |  |  |
-| **Our U-Net (scratch)** |  |  |  |  |
-| Baseline 2: VLM teacher |  |  |  |  |
+| Baseline 1: classical | 3.017 | 0.3 | 2.180 | 0.5 |
+| **Our U-Net (scratch)** | 0.275 | 3.6 | 0.496 | 2.0 |
 <!-- /auto -->
+
+Our U-Net is **11 times faster than the classical pipeline on a GPU** (0.27 s vs 3.0 s per
+image) and **4.4 times faster on a laptop CPU** (0.50 s vs 2.18 s), about 2 frames per second
+on an ordinary laptop with no GPU. GrabCut's iterative graph cuts are the classical pipeline's
+bottleneck. The U-Net's cost is a single fixed-size forward pass, so its time barely varies
+between images (standard deviation 0.06 s vs 1.1 s). Times cover the whole pipeline, from
+pre-processing to the JSON record, including colours and the CNN type labels.
 
 ### 5.4 Failure analysis
 
@@ -237,14 +273,21 @@ Classical baseline, worst and best ATR test images (`results/failures/A_worst_at
 - **Best cases (mIoU 0.64–0.77):** a separate top and bottom in contrasting colours, against a plain
   or distant background, where the hem row is clear.
 
-Still to check for our U-Net, grouping the bad cases by cause:
+Our U-Net, worst ATR test images (`results/failures/B_worst_atr.png`; median per-image mIoU 0.695,
+worst 0.25):
 
-- dupatta draped over the kameez in the same colour
-- similar colours between garments
-- busy backgrounds
-- poor light
-- unusual poses (sitting, side view)
-- dress vs. top-and-skirt confusion
+- **Dress versus top and skirt, in both directions:** this is the main remaining error. A
+  printed jumpsuit is read as top and trousers, a fitted top over a flared skirt is read as one
+  dress, and a long sundress with a different-coloured bodice is split. The boundary is a matter
+  of garment construction, not appearance, and ATR has relatively few examples of each case.
+- **Bold prints:** a large print can make one garment look like two, because the network learns
+  colour edges as likely garment boundaries.
+- **Tights and leg-wear:** dark tights are labelled as footwear or as part of the lower garment,
+  because ATR labels them inconsistently.
+- **What it no longer gets wrong:** background leakage and skin, the classical baseline's main
+  errors, are almost absent. The network learned the person and skin boundaries from data.
+
+![Our U-Net, worst ATR test images (faces blurred)](../results/failures/B_worst_atr.png)
 
 ### 5.5 Shop the look: retrieval quality (ablation)
 
@@ -254,21 +297,38 @@ counts as correct when it has the same article type, the same catalogue colour, 
 <!-- auto:shop -->
 | Features | Type P@5 | Colour P@5 | Type and colour P@5 |
 |---|---|---|---|
-| colour only | 0.494 | 0.407 | 0.265 |
-| shape (HOG) only | 0.795 | 0.185 | 0.161 |
-| **colour + shape (HOG) (ours)** | 0.629 | 0.419 | 0.324 |
+| colour only | 0.476 | 0.459 | 0.249 |
+| shape (CNN) only | 0.891 | 0.243 | 0.219 |
+| **colour + shape (CNN) (ours)** | 0.729 | 0.468 | 0.353 |
 <!-- /auto -->
 
-Each signature captures a different half of "similar": HOG finds the right kind of garment, and
-the LAB histogram finds the right colour. Combining them gives the best match on both together, a
-22% relative gain over the best single feature (0.324 vs 0.265). Replacing HOG with our trained
-CNN's features is expected to raise type precision further (to be measured after training).
+![Shop the look retrieval ablation](../results/figures/retrieval.png)
+
+Each signature captures a different half of "similar": the shape features find the right kind of
+garment, and the LAB histogram finds the right colour. Combining them gives the best match on both
+together (0.353 vs 0.249 for colour alone, +42% relative).
+
+**Our CNN versus HOG as the shape features.** With HOG, the same evaluation gave type P@5 0.795
+and type-and-colour P@5 0.324. Swapping in our trained CNN's pooled features raises these to
+**0.891** and **0.353**. The classifier we trained for type labels therefore also improves visual
+search, without being trained for retrieval.
 
 ### 5.6 Why our U-Net is the delivered model
 
-_Fill in with the numbers: our U-Net vs the classical baseline (accuracy gain, especially dress and
-dupatta, which rules cannot handle) and vs the VLM teacher (how close it gets, and how many times
-faster it is; it runs on a laptop CPU, while the teacher needs a GPU)._
+Our U-Net is the delivered model because it wins on every measure that matters for the use case:
+
+1. **Accuracy:** mIoU 0.659 vs 0.251 for the classical pipeline, and garment mIoU 4.5 times
+   higher. It is the only method that can find dresses and scarves at all.
+2. **Speed:** 0.5 s per image on a laptop CPU, so the live webcam demo runs without a GPU. The
+   classical pipeline is 4.4 times slower, and the VLM teacher needs a GPU with about 10 GB of
+   memory for Qwen3-VL and SAM.
+3. **Our own model:** it is trained from random weights on public data. No pretrained network is
+   needed at run time, so it is small (31 MB) and fully under our control.
+4. **Room to grow:** the teacher–student path lets it learn eastern garments from teacher
+   labels without hand-drawing masks (section 5.1b).
+
+The classical pipeline remains useful as a no-training baseline and for explaining what each
+CV step contributes.
 
 ## 6. Ethical considerations
 
@@ -277,16 +337,35 @@ faster it is; it runs on a laptop CPU, while the teacher needs a GPU)._
 - **Bias:** public models and datasets (including ATR) are mostly western clothing and lighter skin
   tones. We report per-class results to expose this, and our eastern photos partly correct it.
   Remaining bias should be stated with the results.
-- **Data licensing:** brand photos and ATR are for research use only and are not redistributed.
-  Only file lists and download scripts are in the repository.
+- **Data licensing:** the Pakistani brand photos belong to the brands (the public collection is
+  openrail-licensed, but not the photos), and ATR is for research use only. Neither is
+  redistributed: only download scripts and file lists are in the repository.
 - **Misuse:** the system describes clothing, not people. It should not be used for surveillance,
   profiling or identity tracking.
 
 ## 7. Conclusion
 
-_Summarise the results: how close our student gets to the teacher, how much faster it is, how it
-compares with the classical baseline, and the main limitations and next steps (more eastern
-photos, a finer dupatta boundary, pose robustness)._
+We built Libaas Vision, an end-to-end system that decomposes an outfit photo into garments and
+describes each one. Its core is our own U-Net, trained from scratch, which segments upper, lower,
+dress, dupatta/scarf and footwear with mIoU 0.659 on held-out photos: 2.6 times the classical
+baseline overall and 4.5 times on the garment classes, at 2 frames per second on a laptop CPU.
+Our own garment CNN, also trained from scratch, labels type and pattern with 87.9% type accuracy
+against 76.7% for HOG + SVM. On top of the segmentation, the Style Studio turns the result into
+applications: texture-preserving recolouring, explainable colour-harmony advice, and visual
+search, where fusing colour and CNN shape features improves "right type and right colour"
+precision by 42% over colour alone.
+
+**Limitations.**
+- The segmentation model was trained and tested mainly on western street photos (ATR). The
+  eastern teacher–student step is built, but its results are not yet measured.
+- Dress versus top-and-skirt remains the main error.
+- Pattern labels are noisy, because they come from product names.
+
+**Next steps.**
+1. Run the Pakistani teacher–student step and report its before/after table.
+2. Hand-check a set of eastern test masks, so eastern results do not depend on the teacher.
+3. Add shape cues such as a waist line, or train longer, to reduce dress confusion.
+4. Feed the per-garment JSON records into our FYP's interpretable outfit recommender.
 
 ## 8. Member contributions
 

@@ -63,3 +63,8 @@ CLAUDE.md
 
 # Machine-specific config overrides
 configs/local.yaml
+
+# Generated report files (built by run.bat); they include ATR photos, which are research-only
+report/report.html
+report/report.pdf
+results/figures/qualitative.png

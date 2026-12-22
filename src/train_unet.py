@@ -9,6 +9,7 @@ Usage (Colab T4, or a laptop CPU with configs/local.yaml):
     python -m src.train_unet --hand-only        # ignore teacher masks
     python -m src.train_unet --data atr         # public ATR photos only (western)
     python -m src.train_unet --data both        # ATR + our outfit photos (recommended)
+    python -m src.train_unet --data atr,pk --init <weights>   # fine-tune on ATR + Pakistani photos
 The best checkpoint (by validation mIoU) goes to the weights path in the config
 (Drive, never git); the per-epoch history goes to results/unet_history.csv.
 
@@ -90,11 +91,14 @@ def write_history(history, history_path):
 
 def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
           device=None, workers=2, history_path=None, seed=42, patience=40, resume=True,
-          hours=None):
+          hours=None, init=None):
     torch.manual_seed(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model = UNet(n_classes=len(CLASSES), base=base).to(device)
-    print(f"U-Net from scratch: {count_parameters(model):,} parameters on {device}")
+    if init:
+        model.load_state_dict(torch.load(init, map_location=device, weights_only=False)["model"])
+        print(f"U-Net fine-tuning from {init} (our own earlier weights)")
+    print(f"U-Net: {count_parameters(model):,} parameters on {device}")
 
     weights = class_weights_from_counts(class_pixel_counts(train_ds)).to(device)
     loss_fn = SegLoss(weights)
@@ -110,6 +114,8 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     last = state_path(out_path)
+    if init:                       # a fine-tuning run keeps its own resume state
+        last = last.with_name(last.stem.replace(".last", "") + ".finetune.last.pt")
     if resume and last.exists():
         s = torch.load(last, map_location=device, weights_only=False)
         model.load_state_dict(s["model"])
@@ -168,8 +174,14 @@ def main():
     parser.add_argument("--out", default=cfg["models"]["unet_weights"])
     parser.add_argument("--hand-only", action="store_true",
                         help="train only on hand-corrected masks, not teacher labels")
-    parser.add_argument("--data", default="both", choices=["outfits", "atr", "both"],
-                        help="our outfit photos, the public ATR set, or both")
+    parser.add_argument("--data", default="both",
+                        help="comma list of outfits, atr, pk (Pakistani brand photos with "
+                             "teacher masks); 'both' means outfits,atr")
+    parser.add_argument("--pk-repeat", type=int, default=5,
+                        help="show each Pakistani photo this many times per epoch, so the few "
+                             "hundred eastern photos are not drowned out by 14k ATR photos")
+    parser.add_argument("--init", default=None,
+                        help="start from these weights (fine-tuning) instead of random ones")
     parser.add_argument("--limit", type=int, default=None,
                         help="use at most N training images (quick runs on a CPU)")
     parser.add_argument("--fresh", action="store_true",
@@ -179,23 +191,29 @@ def main():
     args = parser.parse_args()
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
+    sources = {"both": ["outfits", "atr"]}.get(args.data, args.data.split(","))
     train_parts, val_parts = [], []
-    if args.data in ("outfits", "both"):
+    if "outfits" in sources:
         images = cfg["paths"]["raw_images"]
         masks = [cfg["paths"]["masks"]] + ([] if args.hand_only else [cfg["paths"]["teacher_masks"]])
         if (splits / "train.txt").exists():
             train_parts.append(OutfitDataset(splits / "train.txt", images, masks, train=True))
             val_parts.append(OutfitDataset(splits / "val.txt", images, masks))
-        elif args.data == "outfits":
+        elif sources == ["outfits"]:
             raise SystemExit("No data/splits/train.txt yet: run src.make_splits first")
         else:
-            print("No outfit splits yet; training on ATR only")
-    if args.data in ("atr", "both"):
-        atr = Path(cfg["paths"]["atr"])
-        train_parts.append(OutfitDataset(splits / "atr" / "train.txt", atr / "images",
-                                         atr / "masks", train=True, cache=False))
-        val_parts.append(OutfitDataset(splits / "atr" / "val.txt", atr / "images",
-                                       atr / "masks", cache=False))
+            print("No own outfit splits yet; skipping them")
+    for name in ("atr", "pk"):
+        if name not in sources:
+            continue
+        root = Path(cfg["paths"][name])
+        ds = OutfitDataset(splits / name / "train.txt", root / "images", root / "masks",
+                           train=True, cache=False)
+        train_parts += [ds] * (args.pk_repeat if name == "pk" else 1)
+        val_parts.append(OutfitDataset(splits / name / "val.txt", root / "images",
+                                       root / "masks", cache=False))
+    if not train_parts:
+        raise SystemExit(f"No training data for --data {args.data}")
     train_ds = train_parts[0] if len(train_parts) == 1 else ConcatDataset(train_parts)
     val_ds = val_parts[0] if len(val_parts) == 1 else ConcatDataset(val_parts)
     if args.limit:
@@ -206,7 +224,7 @@ def main():
     train(train_ds, val_ds, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr,
           base=args.base, workers=args.workers,
           history_path=REPO_ROOT / "results" / "unet_history.csv",
-          resume=not args.fresh, hours=args.hours)
+          resume=not args.fresh, hours=args.hours, init=args.init)
 
 
 if __name__ == "__main__":

@@ -56,6 +56,23 @@ with the classical baseline (no learning) and the VLM teacher (upper reference).
 | 4 | dupatta | dupatta, shawl | scarf, stole |
 | 5 | footwear | khussa, sandals | shoes, heels |
 
+## Quick start on Windows: double-click `run.bat`
+
+`run.bat` does everything that is still missing, skips what is already done, then opens the
+demo app in the browser:
+
+1. creates `configs/local.yaml` and installs the packages
+2. downloads Fashion Product Images
+3. trains our garment classifier (about 1 hour the first time; resumes if stopped)
+4. builds and scores the shop-the-look index
+5. evaluates the classical baseline and, once `unet_scratch.pt` is present, our U-Net
+6. refreshes the report's tables, then starts the app
+
+Run it again any time: finished steps are skipped, so it goes straight to the app.
+`python -m src.run_all --status` shows what is done. Data and weights live in `local_data/`
+(ignored by git). Our U-Net is trained on Kaggle (below); put the downloaded `unet_scratch.pt`
+in `local_data/weights/` and the next `run.bat` evaluates it and uses it in the app.
+
 ## Setup
 
 Python 3.10+.
@@ -116,7 +133,7 @@ Tests: `python -m pytest -q`
 
 | Dataset | Use | Size | Source | Licence |
 |---|---|---|---|---|
-| Own outfit photos | Main eastern dataset; test set hand-checked | 150–300 photos | Team photos + public brand pages | Research only, not redistributed |
+| Pakistani brand photos | Eastern outfits, labelled by the VLM teacher | 800 of ~10,000 | `mohummadmahad/pakistani_fashion_dataset` (Hugging Face) | Photos belong to the brands: research only, not redistributed |
 | ATR human parsing | Student training data (mostly western) | 17,706 photos | `mattmdjaga/human_parsing_dataset` (Hugging Face) | Research only |
 | Fashion Product Images (small) | Garment type/pattern classifier | 44,072 photos (clothing and footwear types used) | `ashraq/fashion-product-images-small` (Hugging Face) | Kaggle dataset licence |
 
