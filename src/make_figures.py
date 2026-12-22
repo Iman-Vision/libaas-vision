@@ -75,17 +75,32 @@ def grouped_bars(ax, groups, series, values, ylabel):
 
 
 def fig_iou():
-    rows = {r["approach"]: r for r in read_csv("segmentation_atr.csv")}
-    present = [(c, name) for c, name in METHODS if c in rows]
-    if not present:
+    """IoU per class on western (ATR) and Pakistani test photos, side by side."""
+    def rows_of(name):
+        return {r["approach"]: r for r in read_csv(name)}
+    atr, atr_before = rows_of("segmentation_atr.csv"), rows_of("segmentation_atr_before_pk.csv")
+    pk, pk_before = rows_of("segmentation_pk.csv"), rows_of("segmentation_pk_before.csv")
+    if not atr:
         return None
-    fig, ax = plt.subplots(figsize=(7.5, 3.4))
-    grouped_bars(ax, GARMENTS, [name for _, name in present],
-                 [[num(rows[c].get(f"iou_{g}")) for g in GARMENTS] for c, _ in present],
-                 "IoU (higher is better)")
-    ax.set_ylim(0, 1)
-    ax.set_title("Segmentation IoU per garment class, ATR test photos", loc="left",
-                 fontsize=11, pad=28)
+    if atr_before:          # fine-tuned on Pakistani photos: show both U-Nets
+        series = ["Classical baseline", "Our U-Net, ATR only", "Our U-Net, + Pakistani labels"]
+        panels = [("Western test photos (ATR)", [atr.get("A", {}), atr_before.get("B", {}), atr.get("B", {})])]
+        if pk:
+            panels.append(("Pakistani test photos", [pk.get("A", {}), pk_before.get("B", {}), pk.get("B", {})]))
+    else:
+        present = [(c, n) for c, n in METHODS if c in atr]
+        series = [n for _, n in present]
+        panels = [("Western test photos (ATR)", [atr[c] for c, _ in present])]
+    fig, axes = plt.subplots(1, len(panels), figsize=(7.2 * len(panels), 3.6), sharey=True)
+    axes = np.atleast_1d(axes)
+    for ax, (title, rs) in zip(axes, panels):
+        grouped_bars(ax, GARMENTS, series, [[num(r.get(f"iou_{g}")) for g in GARMENTS] for r in rs],
+                     "IoU (higher is better)" if ax is axes[0] else "")
+        ax.set_ylim(0, 1)
+        ax.set_title(title, loc="left", fontsize=11, pad=30)
+        if ax is not axes[0] and ax.get_legend():
+            ax.get_legend().remove()
+    fig.tight_layout()
     return fig
 
 
@@ -202,13 +217,60 @@ def fig_qualitative(cfg, names=("atr_00432.jpg", "atr_01587.jpg", "atr_00657.jpg
     return fig
 
 
+def fig_pk_examples(cfg, n=4):
+    """Pakistani test photos: photo | teacher label | U-Net ATR only | U-Net + Pakistani labels."""
+    import copy
+    from src.classes import CLASSES
+    from src.output import overlay
+    from src.pipeline import Models, run_pipeline
+    from src.privacy import blur_faces
+    pk = Path(cfg["paths"]["pk"])
+    split = REPO_ROOT / cfg["paths"]["splits"] / "pk" / "test.txt"
+    before_w = Path(cfg["models"]["unet_weights"]).with_name("unet_atr_only.pt")
+    if not split.exists() or not before_w.exists() or not (pk / "images").exists():
+        return None
+    names = [x for x in split.read_text().split() if (pk / "images" / x).exists()]
+    # prefer photos where the teacher found a dupatta (the class the story is about)
+    with_dupatta = [x for x in names if (cv2.imread(str(pk / "masks" / x.replace(".jpg", ".png")), 0)
+                                         == CLASSES.index("dupatta")).mean() > 0.03]
+    names = (with_dupatta + names)[:n]
+    cfg_before = copy.deepcopy(cfg)
+    cfg_before["models"]["unet_weights"] = str(before_w)
+    m_before, m_after = Models(cfg_before), Models(cfg)
+    cols = ["Photo", "Teacher label", "U-Net, ATR only", "U-Net, + Pakistani labels"]
+    fig, axes = plt.subplots(len(names), 4, figsize=(8.4, 3.0 * len(names)))
+    axes = np.atleast_2d(axes)
+    for r, x in enumerate(names):
+        img = blur_faces(cv2.imread(str(pk / "images" / x)))
+        a = run_pipeline(img, "B", models=m_after, cfg=cfg, classify=False)
+        b = run_pipeline(img, "B", models=m_before, cfg=cfg_before, classify=False)
+        base = a["image"]
+        gt = cv2.resize(cv2.imread(str(pk / "masks" / x.replace(".jpg", ".png")), 0),
+                        base.shape[1::-1], interpolation=cv2.INTER_NEAREST)
+        for c, tile in enumerate([base, overlay(base, gt, CLASSES), b["overlay"], a["overlay"]]):
+            ax = axes[r, c]
+            ax.imshow(cv2.cvtColor(tile, cv2.COLOR_BGR2RGB))
+            ax.set_xticks([]); ax.set_yticks([])
+            for s in ax.spines.values():
+                s.set_visible(False)
+            if r == 0:
+                ax.set_title(cols[c], fontsize=9.5)
+    from matplotlib.patches import Patch
+    from src.output import CLASS_COLOURS
+    handles = [Patch(color=np.array(CLASS_COLOURS[g][::-1]) / 255, label=g) for g in GARMENTS]
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.legend(handles=handles, ncol=5, frameon=False, loc="lower center", fontsize=9)
+    return fig
+
+
 def main():
     cfg = load_config()
     OUT.mkdir(parents=True, exist_ok=True)
     made = []
     for name, make in [("pipeline", fig_pipeline), ("iou_per_class", fig_iou),
                        ("training_curve", fig_training), ("retrieval", fig_retrieval),
-                       ("qualitative", lambda: fig_qualitative(cfg))]:
+                       ("qualitative", lambda: fig_qualitative(cfg)),
+                       ("pk_examples", lambda: fig_pk_examples(cfg))]:
         fig = make()
         if fig is None:
             print(f"skip {name}: no data yet")

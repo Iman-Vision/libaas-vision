@@ -46,21 +46,28 @@ def table(header, rows):
     return "\n".join(lines)
 
 
-def seg_table():
-    rows = {r["approach"]: r for r in read_csv("segmentation_atr.csv")}
-    before = read_csv("segmentation_atr_A_before_skin.csv")
-    out = []
+def seg_row(label, r):
+    return [label] + [fmt(r.get(k)) for k in ("miou", "miou_garments", "pixel_accuracy")] + \
+        [fmt(r.get(f"iou_{g}")) for g in GARMENTS]
 
-    def row(label, r):
-        return [label] + [fmt(r.get(k)) for k in ("miou", "miou_garments", "pixel_accuracy")] + \
-            [fmt(r.get(f"iou_{g}")) for g in GARMENTS]
-    if before:
-        out.append(row("Baseline 1: classical, no skin removal", before[0]))
-    for code in ("A", "B", "C"):
-        if code == "C" and code not in rows:      # teacher not scored (needs a GPU session)
-            continue
-        label = METHOD[code] + (", with skin removal" if code == "A" else "")
-        out.append(row(label, rows.get(code, {})))
+
+def seg_table():
+    """ATR (western) test photos. If the U-Net was later fine-tuned on Pakistani photos, the
+    ATR-only model's row comes from segmentation_atr_before_pk.csv."""
+    rows = {r["approach"]: r for r in read_csv("segmentation_atr.csv")}
+    before_pk = {r["approach"]: r for r in read_csv("segmentation_atr_before_pk.csv")}
+    no_skin = read_csv("segmentation_atr_A_before_skin.csv")
+    out = []
+    if no_skin:
+        out.append(seg_row("Baseline 1: classical, no skin removal", no_skin[0]))
+    out.append(seg_row("Baseline 1: classical, with skin removal", rows.get("A", {})))
+    if before_pk:
+        out.append(seg_row("**Our U-Net, ATR only**", before_pk.get("B", {})))
+        out.append(seg_row("Our U-Net, ATR + Pakistani teacher labels", rows.get("B", {})))
+    else:
+        out.append(seg_row(METHOD["B"], rows.get("B", {})))
+    if "C" in rows:
+        out.append(seg_row(METHOD["C"], rows["C"]))
     n = next((r["images"] for r in rows.values() if r.get("images")), "200")
     head = ["Method", "mIoU", "Garment mIoU", "Pixel acc."] + GARMENTS
     return f"ATR test split, {n} images:\n\n" + table(head, out)

@@ -258,8 +258,9 @@ HOW_IT_WORKS = """
 | 5 | footwear | khussa, sandals | shoes, heels |
 
 ### How it was trained
-- **U-Net**: 17,706 ATR street photos with human-drawn masks, mapped to the 6 classes; Dice +
-  cross-entropy loss; a Qwen3-VL + SAM "teacher" can label our own photos for more training.
+- **U-Net**: trained from scratch on 17,706 ATR street photos with human-drawn masks (Dice +
+  cross-entropy loss), then fine-tuned on 469 Pakistani brand photos labelled by a Qwen3-VL + SAM
+  "teacher". Dupatta IoU on Pakistani photos rose from 0.02 to 0.50.
 - **Garment CNN**: Fashion Product Images, 19 garment types and 5 patterns.
 - **Compared with** a classical pipeline (GrabCut, edges, k-means) and the VLM teacher: see the report.
 

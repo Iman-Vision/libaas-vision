@@ -185,7 +185,8 @@ ATR test split, 300 images:
 |---|---|---|---|---|---|---|---|---|
 | Baseline 1: classical, no skin removal | 0.245 | 0.133 | 0.772 | 0.262 | 0.216 | 0.000 | 0.014 | 0.175 |
 | Baseline 1: classical, with skin removal | 0.251 | 0.134 | 0.806 | 0.269 | 0.226 | 0.000 | 0.010 | 0.164 |
-| **Our U-Net (scratch)** | 0.659 | 0.597 | 0.956 | 0.688 | 0.720 | 0.498 | 0.403 | 0.676 |
+| **Our U-Net, ATR only** | 0.659 | 0.597 | 0.956 | 0.688 | 0.720 | 0.498 | 0.403 | 0.676 |
+| Our U-Net, ATR + Pakistani teacher labels | 0.461 | 0.363 | 0.916 | 0.477 | 0.507 | 0.154 | 0.058 | 0.619 |
 <!-- /auto -->
 
 ![IoU per garment class](../results/figures/iou_per_class.png)
@@ -205,7 +206,8 @@ difference most clearly:
 - **dupatta/scarf:** IoU 0.40 vs 0.01. A narrow scarf across the body is a thin shape that colour
   clustering misses.
 
-The training curve shows validation mIoU rising steadily to 0.625 (epoch 18) and then
+These ATR numbers are for the model trained on ATR alone; section 5.1b covers the version
+fine-tuned on Pakistani photos. The training curve shows validation mIoU rising steadily to 0.625 (epoch 18) and then
 levelling off, with no sign of overfitting: training and validation stay within 0.04 of each
 other. More epochs or a wider network would likely add a few points.
 
@@ -215,14 +217,54 @@ skin threshold, which keeps any garment that is mostly skin-coloured so beige an
 survive. This raised pixel accuracy from 0.772 to 0.806 (the "no skin removal" row was scored on the
 first 200 of the same test photos).
 
-### 5.1b Eastern outfits with the VLM teacher (ready, not yet run)
+### 5.1b Eastern outfits: what the VLM teacher adds
 
-The teacher–student step for eastern clothing is fully built. The Kaggle notebook downloads 800
-Pakistani brand photos (`mohummadmahad/pakistani_fashion_dataset`), labels them with Qwen3-VL + SAM,
-scores the ATR-only U-Net on the held-out Pakistani photos, fine-tunes it on ATR plus the
-teacher's labels, and scores it again. It was not run for this submission because the free GPU
-quota ran out after the main training. It is the first next step (section 7): its before/after
-table measures how much eastern teacher labels add to a model trained only on western photos.
+The teacher (Qwen3-VL + SAM) labelled 800 Pakistani brand photos
+(`mohummadmahad/pakistani_fashion_dataset`). It skipped 130 photos with no full outfit (jewellery
+and face close-ups), leaving **670 labelled outfits**: 469 for training, 100 for validation and
+101 for testing. We scored our ATR-only U-Net on the 101 test photos, fine-tuned it for 6 epochs on
+ATR plus the 469 teacher-labelled photos (each shown 5 times per epoch), and scored it again:
+
+<!-- auto:pk -->
+Pakistani brand photos, test split (101 images), scored against the teacher's masks:
+
+| Method | mIoU | Garment mIoU | Pixel acc. | upper | lower | dress | dupatta | footwear |
+|---|---|---|---|---|---|---|---|---|
+| Baseline 1: classical | 0.226 | 0.115 | 0.728 | 0.248 | 0.168 | 0.000 | 0.015 | 0.144 |
+| Our U-Net, ATR only (western) | 0.355 | 0.251 | 0.794 | 0.294 | 0.436 | 0.065 | 0.019 | 0.442 |
+| **Our U-Net, ATR + Pakistani teacher labels** | 0.510 | 0.429 | 0.882 | 0.543 | 0.549 | 0.105 | 0.500 | 0.446 |
+<!-- /auto -->
+
+![Our U-Net before and after the teacher's Pakistani labels (faces blurred)](../results/figures/pk_examples.png)
+
+**The western-only model cannot see a dupatta.** Trained only on ATR, our U-Net scores **0.02 IoU
+on dupattas** in Pakistani photos. It labels a draped dupatta and a long kameez as one "dress"
+(see the examples above). This is the gap our problem statement describes, measured directly.
+
+**The teacher's labels close most of it.** After fine-tuning on 469 teacher-labelled photos:
+- **dupatta rises from 0.02 to 0.50**, the biggest change in the table,
+- kameez (upper) almost doubles, from 0.29 to 0.54,
+- overall mIoU rises by 44% (0.355 to 0.511), and pixel accuracy from 79% to 88%.
+
+No mask was drawn by hand for this: the large pretrained model taught our small model a garment
+class that no public dataset contains.
+
+**The cost: forgetting western clothes.** On the ATR test photos the fine-tuned model drops from
+mIoU 0.659 to 0.461. Scarf falls from 0.40 to 0.06 and dress from 0.50 to 0.15 (table 5.1). Two
+causes add up:
+1. **The fine-tune was aggressive:** learning rate 3e-4 and Pakistani photos repeated 5 times.
+   This is classic catastrophic forgetting.
+2. **The labels disagree:** the teacher marks a dupatta as a large drape over the body, while ATR's
+   "scarf" is a narrow strip, and a Pakistani long kameez sits where ATR would draw a dress. The
+   model cannot satisfy both definitions of the same class at once.
+
+We deliver the fine-tuned model, because the project is about eastern outfits. The remedy for
+forgetting is known and is our first next step: a gentler fine-tune (learning rate 1e-4, repeat
+2, more epochs) on more teacher-labelled photos.
+
+**Caveat:** the Pakistani scores are measured against the teacher's masks, not hand-drawn ones,
+so they measure agreement with the teacher. Hand-checking the 101 test masks would make them
+stricter.
 
 ### 5.2 Garment type and pattern
 
@@ -324,8 +366,8 @@ Our U-Net is the delivered model because it wins on every measure that matters f
    memory for Qwen3-VL and SAM.
 3. **Our own model:** it is trained from random weights on public data. No pretrained network is
    needed at run time, so it is small (31 MB) and fully under our control.
-4. **Room to grow:** the teacher–student path lets it learn eastern garments from teacher
-   labels without hand-drawing masks (section 5.1b).
+4. **It learns new garments from the teacher:** 469 teacher-labelled Pakistani photos raised
+   dupatta IoU from 0.02 to 0.50, with no hand-drawn masks (section 5.1b).
 
 The classical pipeline remains useful as a no-training baseline and for explaining what each
 CV step contributes.
@@ -355,15 +397,21 @@ applications: texture-preserving recolouring, explainable colour-harmony advice,
 search, where fusing colour and CNN shape features improves "right type and right colour"
 precision by 42% over colour alone.
 
+Teacher–student training worked: 469 Pakistani photos labelled by Qwen3-VL + SAM raised our
+U-Net's dupatta IoU on Pakistani photos from 0.02 to 0.50, and overall mIoU by 44%.
+
 **Limitations.**
-- The segmentation model was trained and tested mainly on western street photos (ATR). The
-  eastern teacher–student step is built, but its results are not yet measured.
+- Fine-tuning on the Pakistani photos made the model forget part of what it knew about western
+  clothes (ATR mIoU 0.659 to 0.461), partly because the teacher's dupatta and ATR's scarf are
+  drawn differently.
+- Pakistani scores are measured against teacher labels, not hand-checked ones.
 - Dress versus top-and-skirt remains the main error.
 - Pattern labels are noisy, because they come from product names.
 
 **Next steps.**
-1. Run the Pakistani teacher–student step and report its before/after table.
-2. Hand-check a set of eastern test masks, so eastern results do not depend on the teacher.
+1. Gentler fine-tuning (lower learning rate, fewer repeats) on 2,500 or more teacher-labelled
+   photos, to keep the western accuracy while improving the eastern one.
+2. Hand-check the 101 eastern test masks, so eastern results do not depend on the teacher.
 3. Add shape cues such as a waist line, or train longer, to reduce dress confusion.
 4. Feed the per-garment JSON records into our FYP's interpretable outfit recommender.
 

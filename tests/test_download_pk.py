@@ -15,3 +15,10 @@ def test_split_names_disjoint_70_15_15():
 
 def test_bigger_sample_contains_smaller():
     assert set(dp.sample_ids(800)) <= set(dp.sample_ids(4000))
+
+
+def test_labelled_ids_reads_mask_names(tmp_path):
+    for n in ("pk_00012.png", "pk_09999.png", "notes.txt"):
+        (tmp_path / n).write_bytes(b"")
+    assert dp.labelled_ids(tmp_path) == {12, 9999}
+    assert dp.labelled_ids(tmp_path / "missing") == set()
