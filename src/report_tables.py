@@ -1,0 +1,128 @@
+"""Fill the report's results tables from results/*.csv.
+
+Every table in report/report.md that sits between `<!-- auto:NAME -->` and `<!-- /auto -->`
+is regenerated, so after a new training or evaluation run one command updates the report:
+
+    python -m src.report_tables            # rewrite the tables in report/report.md
+    python -m src.report_tables --print    # only print them
+
+Missing results leave a row empty instead of failing, so the report is always complete.
+"""
+
+import argparse
+import csv
+import re
+from pathlib import Path
+
+from src.config import REPO_ROOT
+
+RESULTS = REPO_ROOT / "results"
+REPORT = REPO_ROOT / "report" / "report.md"
+GARMENTS = ["upper", "lower", "dress", "dupatta", "footwear"]
+METHOD = {"A": "Baseline 1: classical", "B": "**Our U-Net (scratch)**",
+          "C": "Baseline 2: VLM teacher"}
+
+
+def read_csv(name):
+    path = RESULTS / name
+    if not path.exists():
+        return []
+    with open(path, encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def fmt(v, digits=3):
+    if v in (None, ""):
+        return ""
+    try:
+        return f"{float(v):.{digits}f}"
+    except ValueError:
+        return str(v)
+
+
+def table(header, rows):
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(r) + " |" for r in rows]
+    return "\n".join(lines)
+
+
+def seg_table():
+    rows = {r["approach"]: r for r in read_csv("segmentation_atr.csv")}
+    before = read_csv("segmentation_atr_A_before_skin.csv")
+    out = []
+
+    def row(label, r):
+        return [label] + [fmt(r.get(k)) for k in ("miou", "miou_garments", "pixel_accuracy")] + \
+            [fmt(r.get(f"iou_{g}")) for g in GARMENTS]
+    if before:
+        out.append(row("Baseline 1: classical, no skin removal", before[0]))
+    for code in ("A", "B", "C"):
+        label = METHOD[code] + (", with skin removal" if code == "A" else "")
+        out.append(row(label, rows.get(code, {})))
+    n = next((r["images"] for r in rows.values() if r.get("images")), "200")
+    head = ["Method", "mIoU", "Garment mIoU", "Pixel acc."] + GARMENTS
+    return f"ATR test split, {n} images:\n\n" + table(head, out)
+
+
+def classifier_table():
+    rows = read_csv("classifier.csv")
+    get = {(r["model"], r["task"]): r for r in rows}
+    out = []
+    for label, model in [("**Our CNN (scratch)**", "GarmentCNN (scratch)"),
+                         ("HOG + SVM", "HOG + SVM")]:
+        t, p = get.get((model, "type"), {}), get.get((model, "pattern"), {})
+        out.append([label, fmt(t.get("accuracy")), fmt(t.get("macro_f1")),
+                    fmt(p.get("accuracy")), fmt(p.get("macro_f1"))])
+    n = next((r["n"] for r in rows if r.get("n")), "")
+    note = f"Fashion Product Images test split ({n} images):\n\n" if n else ""
+    return note + table(["Model", "Type acc.", "Type macro-F1", "Pattern acc.",
+                         "Pattern macro-F1"], out)
+
+
+def speed_table():
+    rows = read_csv("speed.csv")
+    out = []
+    for code in ("A", "B", "C"):
+        gpu = next((r for r in rows if r["approach"] == code and not r["device"].startswith("CPU")), {})
+        cpu = next((r for r in rows if r["approach"] == code and r["device"].startswith("CPU")), {})
+        out.append([METHOD[code], fmt(gpu.get("seconds_mean")), fmt(gpu.get("fps"), 1),
+                    fmt(cpu.get("seconds_mean")), fmt(cpu.get("fps"), 1)])
+    return table(["Method", "Seconds/image (GPU)", "FPS (GPU)", "Seconds/image (CPU)",
+                  "FPS (CPU)"], out)
+
+
+def shop_table():
+    rows = read_csv("shop_retrieval.csv")
+    out = []
+    for r in rows:
+        label = r["features"].replace("shape", "shape (" + r.get("encoder", "hog").upper() + ")")
+        if r["features"] == "colour + shape":
+            label = f"**{label} (ours)**"
+        out.append([label, fmt(r["type_p@k"]), fmt(r["colour_p@k"]), fmt(r["type_and_colour_p@k"])])
+    return table(["Features", "Type P@5", "Colour P@5", "Type and colour P@5"], out)
+
+
+TABLES = {"seg": seg_table, "classifier": classifier_table, "speed": speed_table,
+          "shop": shop_table}
+
+
+def fill(text):
+    def sub(m):
+        return f"<!-- auto:{m.group(1)} -->\n{TABLES[m.group(1)]()}\n<!-- /auto -->"
+    return re.sub(r"<!-- auto:(\w+) -->.*?<!-- /auto -->", sub, text, flags=re.S)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--print", action="store_true")
+    args = parser.parse_args()
+    if args.print:
+        for name, f in TABLES.items():
+            print(f"## {name}\n{f()}\n")
+        return
+    REPORT.write_text(fill(REPORT.read_text(encoding="utf-8")), encoding="utf-8")
+    print(f"Updated tables in {REPORT}")
+
+
+if __name__ == "__main__":
+    main()

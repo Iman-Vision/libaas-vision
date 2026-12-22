@@ -238,6 +238,24 @@ def benchmark(approach, images, models, cfg, warmup=2, classify=True):
             "images": len(times)}
 
 
+def merge_rows_by_approach(path, new_rows):
+    """Replace rows of the approaches in new_rows, keep rows of other approaches, so methods
+    can be evaluated in separate runs (e.g. the GPU-only teacher on another machine)."""
+    path = Path(path)
+    old = []
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as f:
+            old = list(csv.DictReader(f))
+    done = {r["approach"] for r in new_rows}
+    rows = [r for r in old if r["approach"] not in done] + new_rows
+    fields = list(dict.fromkeys(k for r in rows for k in r))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, restval="")
+        w.writeheader(); w.writerows(rows)
+    return rows
+
+
 def merge_speed_rows(path, new_rows):
     """Replace rows with the same approach + device, keep the others."""
     path = Path(path)
@@ -295,8 +313,9 @@ def cmd_seg(args, cfg):
                         **{f"iou_{c}": _fmt(v) for c, v in m["iou"].items()}})
         print(summary[-1])
     suffix = "" if args.data == "outfits" else f"_{args.data}"
-    write_csv(REPO_ROOT / "results" / f"segmentation{suffix}.csv", summary)
-    write_csv(REPO_ROOT / "results" / f"segmentation{suffix}_per_image.csv", per_image)
+    merge_rows_by_approach(REPO_ROOT / "results" / f"segmentation{suffix}.csv", summary)
+    merge_rows_by_approach(REPO_ROOT / "results" / f"segmentation{suffix}_per_image.csv",
+                           per_image)
 
 
 def main():
