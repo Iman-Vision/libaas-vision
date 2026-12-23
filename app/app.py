@@ -241,7 +241,8 @@ def process(image_rgb, blur=True, show_gradcam=False, approach=None):
 
 
 DEMO_IMAGES = [("pk", "pk_00051.jpg"), ("pk", "pk_00616.jpg"), ("pk", "pk_00892.jpg"),
-               ("pk", "pk_00747.jpg"), ("atr", "atr_00432.jpg"), ("atr", "atr_01587.jpg")]
+               ("pk", "pk_00747.jpg"), ("atr", "atr_00489.jpg"), ("atr", "atr_02250.jpg"),
+               ("atr", "atr_01479.jpg")]
 
 
 def demo_examples():
@@ -479,7 +480,7 @@ def build_ui():
                         if examples:
                             gr.Examples(examples, inputs=[image],
                                         label="Or try a photo the model never saw in training",
-                                        examples_per_page=6)
+                                        examples_per_page=8)
                         gr.Markdown(model_note(), elem_classes="lv-note")
                     with gr.Column(scale=7):
                         gr.HTML('<div class="lv-section-title">2 · What we found</div>')
