@@ -46,3 +46,10 @@ attributes:
 postprocess:
   min_blob_area: 500
   smooth_kernel: 5
+
+unet:                  # test-time settings for our U-Net (no retraining needed)
+  flip: true           # average with the mirrored photo
+  scales: [1.0]        # input sizes to average, e.g. [1.0, 1.25]
+  refine: false        # snap mask edges to photo edges (guided filter)
+  zoom: true           # run on the person crop when the person is small in the frame
+  zoom_below: 0.45     # "small" = person box under this share of the photo

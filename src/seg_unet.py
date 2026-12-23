@@ -289,21 +289,62 @@ def load_model(path, device="cpu"):
     return model.to(device).eval()
 
 
+def guided_filter(guide, src, radius=8, eps=1e-3):
+    """Edge-preserving smoothing of `src` (HxW float) steered by `guide` (HxW float in 0..1),
+    He et al. 2013. Used to snap class-probability edges onto real edges in the photo."""
+    box = lambda x: cv2.boxFilter(x, -1, (2 * radius + 1, 2 * radius + 1))
+    mean_i, mean_p = box(guide), box(src)
+    cov_ip = box(guide * src) - mean_i * mean_p
+    var_i = box(guide * guide) - mean_i * mean_i
+    a = cov_ip / (var_i + eps)
+    b = mean_p - a * mean_i
+    return box(a) * guide + box(b)
+
+
 @torch.no_grad()
-def segment(image, model, size=INPUT_SIZE, enhance=True):
+def predict_probs(image, model, size=INPUT_SIZE, enhance=True, flip=True, scales=(1.0,)):
+    """Class probabilities (C x H x W, numpy float32) for a BGR image.
+
+    flip: also run the mirrored photo and average (our classes have no left/right).
+    scales: run the network at several input sizes and average; a U-Net is fully
+    convolutional, so larger inputs give it more pixels per garment (sizes are rounded to
+    multiples of 16)."""
+    h, w = image.shape[:2]
+    img = enhance_for_model(image) if enhance else image
+    device = next(model.parameters()).device
+    total = None
+    for s in scales:
+        sz = (int(round(size[0] * s / 16)) * 16, int(round(size[1] * s / 16)) * 16)
+        boxed, _, (top, left, nh, nw) = letterbox(img, None, sz)
+        x = to_tensor(boxed)[None].to(device)
+        probs = model(x).softmax(1)
+        if flip:
+            probs = probs + model(x.flip(-1)).softmax(1).flip(-1)
+        probs = probs[:, :, top:top + nh, left:left + nw]
+        probs = F.interpolate(probs, size=(h, w), mode="bilinear", align_corners=False)[0]
+        total = probs if total is None else total + probs
+    total = total / total.sum(0, keepdim=True)
+    return total.cpu().numpy().astype(np.float32)
+
+
+def refine_edges(image, probs, radius=None, eps=1e-3):
+    """Snap each class's probability map to the photo's edges with a guided filter."""
+    h, w = image.shape[:2]
+    radius = radius or max(2, round(min(h, w) / 120))
+    guide = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+    return np.stack([guided_filter(guide, p, radius, eps) for p in probs])
+
+
+@torch.no_grad()
+def segment(image, model, size=INPUT_SIZE, enhance=True, flip=True, scales=(1.0,),
+            refine=False):
     """Run the U-Net on a BGR image. Returns a uint8 index mask of the image size.
 
     Pass enhance=False if the image already went through bilateral + CLAHE
-    (src.preprocess), so it is not filtered twice.
+    (src.preprocess), so it is not filtered twice. flip/scales: test-time averaging (see
+    predict_probs); refine: snap mask edges to the photo's edges (guided filter).
     """
-    h, w = image.shape[:2]
-    img = enhance_for_model(image) if enhance else image
-    boxed, _, (top, left, nh, nw) = letterbox(img, None, size)
-    device = next(model.parameters()).device
-    x = to_tensor(boxed)[None].to(device)
-    # test-time flip: average the prediction with that of the mirrored photo (our classes
-    # have no left/right), which smooths edges and fixes one-sided mistakes
-    logits = model(x).softmax(1) + model(x.flip(-1)).softmax(1).flip(-1)
-    logits = logits[:, :, top:top + nh, left:left + nw]
-    logits = F.interpolate(logits, size=(h, w), mode="bilinear", align_corners=False)
-    return logits.argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
+    probs = predict_probs(image, model, size, enhance, flip, scales)
+    if refine:
+        probs = refine_edges(image, probs)
+    return probs.argmax(0).astype(np.uint8)

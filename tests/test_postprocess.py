@@ -70,3 +70,15 @@ def test_keep_person_regions_drops_far_blob_keeps_second_person():
     idx[10:20, 140:150] = 1         # small far blob (flowers): dropped
     out = keep_person_regions(idx)
     assert out[100, 50] == 1 and out[100, 220] == 1 and out[15, 145] == 0
+
+
+def test_merge_fragments_relabels_dress_patch_inside_skirt():
+    from src.postprocess import merge_fragments
+    classes = ["background", "upper", "lower", "dress", "dupatta", "footwear"]
+    idx = np.zeros((100, 60), np.uint8)
+    idx[10:45, 10:50] = 1
+    idx[45:95, 10:50] = 2
+    idx[60:68, 25:33] = 3            # small dress patch inside the skirt
+    idx[20:30, 20:24] = 4            # thin dupatta strip on the top: must stay
+    out = merge_fragments(idx, classes)
+    assert out[64, 29] == 2 and out[25, 22] == 4

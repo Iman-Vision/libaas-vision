@@ -71,13 +71,40 @@ class Models:
         return self._cnn or None
 
 
+def unet_with_zoom(pre, models):
+    """Our U-Net with the test-time settings from the config (`unet:` section).
+
+    When the person detector found someone who fills only a small part of the photo (a
+    webcam frame or a wide shot), the U-Net runs on the person crop instead, so it gets
+    more pixels per garment, and the result is pasted back into the full frame."""
+    import numpy as np
+    from src.seg_unet import segment as unet_segment
+    opts = models.cfg.get("unet", {})
+    kw = dict(enhance=False, flip=opts.get("flip", True),
+              scales=tuple(opts.get("scales", [1.0])), refine=opts.get("refine", False))
+    full = pre["full"]
+    h, w = full.shape[:2]
+    x1, y1, x2, y2 = pre["box"]
+    small = (x2 - x1) * (y2 - y1) < opts.get("zoom_below", 0.45) * h * w
+    if not (opts.get("zoom", True) and pre.get("detected") and small):
+        return unet_segment(full, models.unet, **kw)
+    # widen the crop to the network's 2:3 portrait shape so nothing is squeezed
+    cx, cy, bw, bh = (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1
+    bh = max(bh * 1.1, bw * 1.5)
+    bw = bh / 1.5
+    X1, Y1 = max(0, int(cx - bw / 2)), max(0, int(cy - bh / 2))
+    X2, Y2 = min(w, int(cx + bw / 2)), min(h, int(cy + bh / 2))
+    index = np.zeros((h, w), np.uint8)
+    index[Y1:Y2, X1:X2] = unet_segment(full[Y1:Y2, X1:X2], models.unet, **kw)
+    return index
+
+
 def segment(pre, approach, models, classes):
     if approach == "A":
         index, _ = seg_classical.segment(pre["full"], box=pre["box"], classes=classes)
         return index
     if approach == "B":
-        from src.seg_unet import segment as unet_segment
-        return unet_segment(pre["full"], models.unet, enhance=False)
+        return unet_with_zoom(pre, models)
     if approach == "C":
         from src.seg_vlm_sam import segment as teacher_segment
         # the teacher sees the unfiltered image, as when it labels the training photos
@@ -132,7 +159,8 @@ def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with
     index = segment(pre, approach, models, classes)
     post = cfg.get("postprocess", {})
     index = postprocess.postprocess(index, classes, min_area=post.get("min_blob_area", 500),
-                                    smooth_kernel=post.get("smooth_kernel", 5))
+                                    smooth_kernel=post.get("smooth_kernel", 5),
+                                    merge=post.get("merge_fragments", True))
 
     # colours from the unfiltered image: CLAHE shifts lightness, which changes colour names
     colours = attributes.garment_colours(resized, index, classes,
@@ -143,8 +171,9 @@ def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with
     cnn = models.cnn if classify else None
     if cnn is not None:
         from src.garment_classifier import predict
+        eastern = "dupatta" in crops and bool({"upper", "dress"} & set(crops))
         for garment, crop in crops.items():
-            tags[garment] = predict(cnn, crop, garment)
+            tags[garment] = predict(cnn, crop, garment, eastern_context=eastern)
             if with_gradcam:
                 from src.gradcam import gradcam, overlay_heatmap
                 cam, _ = gradcam(cnn, crop, head="type", garment=garment)

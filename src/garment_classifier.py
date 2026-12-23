@@ -226,18 +226,33 @@ def load_cnn(path, device="cpu"):
     return model.to(device).eval()
 
 
+EASTERN_PRIOR = 3.0   # how much more likely eastern types are when a dupatta is in the photo
+
+
 @torch.no_grad()
-def predict(model, crop_bgr, garment=None):
+def predict(model, crop_bgr, garment=None, eastern_context=False):
     """Type and pattern for one garment crop. If `garment` is given, only that garment's
-    types are considered (an upper-garment crop cannot be called 'heels')."""
+    types are considered (an upper-garment crop cannot be called 'heels').
+
+    The crop and its mirror image are both classified and averaged. With
+    `eastern_context` (the segmentation found a dupatta), eastern types (kurta, shalwar...)
+    get a prior weight of EASTERN_PRIOR: a crop alone cannot tell a long kameez from a
+    shirt, but the rest of the outfit can."""
     device = next(model.parameters()).device
-    type_logits, pattern_logits = model(prepare(crop_bgr)[None].to(device))
-    type_logits = type_logits[0]
+    x = prepare(crop_bgr)[None].to(device)
+    t1, p1 = model(x)
+    t2, p2 = model(x.flip(-1))
+    tp = (t1.softmax(1) + t2.softmax(1))[0] / 2
+    pp = (p1.softmax(1) + p2.softmax(1))[0] / 2
     if garment in GARMENT_TYPES:
-        allowed = torch.full_like(type_logits, float("-inf"))
-        allowed[GARMENT_TYPES[garment]] = 0
-        type_logits = type_logits + allowed
-    tp, pp = type_logits.softmax(0), pattern_logits[0].softmax(0)
+        allowed = torch.zeros_like(tp)
+        allowed[GARMENT_TYPES[garment]] = 1
+        tp = tp * allowed
+    if eastern_context:
+        weight = torch.tensor([EASTERN_PRIOR if TYPE_STYLE.get(t) == "Eastern" else 1.0
+                               for t in TYPES], device=tp.device)
+        tp = tp * weight
+    tp = tp / tp.sum().clamp(min=1e-8)
     return {"type": TYPES[int(tp.argmax())], "type_conf": round(float(tp.max()), 3),
             "pattern": PATTERNS[int(pp.argmax())], "pattern_conf": round(float(pp.max()), 3)}
 

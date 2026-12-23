@@ -73,6 +73,37 @@ def keep_person_regions(index, gap=15, min_share=0.25):
     return out
 
 
+def merge_fragments(index, classes, max_share=0.08, mergeable=("upper", "lower", "dress")):
+    """Relabel small garment fragments that sit inside another garment.
+
+    A patch of "dress" inside a skirt, or of "lower" inside a long kameez, is almost always
+    a model mistake: if a fragment of upper/lower/dress is smaller than `max_share` of all
+    garment pixels and most of its border touches one other garment, it takes that
+    garment's label. Dupatta and footwear are never merged (they really are small and lie
+    over other garments)."""
+    garment_px = int((index > 0).sum())
+    if not garment_px:
+        return index
+    out = index.copy()
+    kernel = np.ones((3, 3), np.uint8)
+    for name in mergeable:
+        if name not in classes:
+            continue
+        c = classes.index(name)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats((out == c).astype(np.uint8), 8)
+        for k in range(1, n):
+            if stats[k, cv2.CC_STAT_AREA] > max_share * garment_px:
+                continue
+            part = labels == k
+            ring = cv2.dilate(part.astype(np.uint8), kernel, iterations=2).astype(bool) & ~part
+            around = out[ring]
+            around = around[(around > 0) & (around != c)]
+            if len(around) < 0.6 * ring.sum():      # mostly background around it: leave it
+                continue
+            out[part] = np.bincount(around).argmax()
+    return out
+
+
 from src.classes import PAINT_ORDER as PRIORITY  # noqa: E402  later garment wins overlaps
 
 
@@ -101,9 +132,11 @@ def smooth_edges(index, n_classes, kernel=5):
     return votes.argmax(axis=0).astype(np.uint8)
 
 
-def postprocess(masks, classes, min_area=500, smooth_kernel=5):
+def postprocess(masks, classes, min_area=500, smooth_kernel=5, merge=True):
     """Full post-processing. `masks` is an index mask or a {garment: bool mask} dict."""
     index = resolve_overlaps(masks, classes) if isinstance(masks, dict) else masks
     index = clean_index_mask(index, len(classes), min_area)
     index = keep_person_regions(index)
+    if merge:
+        index = merge_fragments(index, classes)
     return smooth_edges(index, len(classes), smooth_kernel)
