@@ -50,6 +50,10 @@ class Models:
                     "`python -m src.train_unet` (approach B).")
             from src.seg_unet import load_model
             self._unet = load_model(path, self._device())
+            # optional second U-Net of ours (e.g. the western-only one): the two are averaged
+            extra = self.cfg["models"].get("unet_extra")
+            if extra and Path(extra).exists():
+                self._unet = [self._unet, load_model(extra, self._device())]
         return self._unet
 
     @property
@@ -81,7 +85,8 @@ def unet_with_zoom(pre, models):
     from src.seg_unet import segment as unet_segment
     opts = models.cfg.get("unet", {})
     kw = dict(enhance=False, flip=opts.get("flip", True),
-              scales=tuple(opts.get("scales", [1.0])), refine=opts.get("refine", False))
+              scales=tuple(opts.get("scales", [1.0])), refine=opts.get("refine", False),
+              combine=opts.get("combine", "average"))
     full = pre["full"]
     h, w = full.shape[:2]
     x1, y1, x2, y2 = pre["box"]

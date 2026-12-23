@@ -38,6 +38,7 @@ models:
   sam_checkpoint: ${paths.weights}/sam_vit_b_01ec64.pth
   sam_type: vit_b
   unet_weights: ${paths.weights}/unet_scratch.pt         # trained by us from scratch
+  unet_extra: ${paths.weights}/unet_atr_only.pt         # our western-only U-Net, averaged with the one above
   classifier_weights: ${paths.weights}/garment_cnn.pt    # trained by us from scratch
 
 attributes:
@@ -54,3 +55,4 @@ unet:                  # test-time settings for our U-Net (no retraining needed)
   refine: true         # snap mask edges to photo edges (guided filter)
   zoom: true           # run on the person crop when the person is small in the frame
   zoom_below: 0.45     # "small" = person box under this share of the photo
+  combine: average     # two U-Nets: average (measured best) or route

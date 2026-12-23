@@ -240,7 +240,7 @@ def process(image_rgb, blur=True, show_gradcam=False, approach=None):
             summary_html(record, seconds), describe_outfit(record))
 
 
-DEMO_IMAGES = [("pk", "pk_00051.jpg"), ("pk", "pk_00616.jpg"), ("pk", "pk_00892.jpg"),
+DEMO_IMAGES = [("pk", "pk_00616.jpg"), ("pk", "pk_00892.jpg"),
                ("pk", "pk_00747.jpg"), ("atr", "atr_00489.jpg"), ("atr", "atr_02250.jpg"),
                ("atr", "atr_01479.jpg")]
 

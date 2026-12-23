@@ -311,9 +311,10 @@ def predict_probs(image, model, size=INPUT_SIZE, enhance=True, flip=True, scales
     multiples of 16)."""
     h, w = image.shape[:2]
     img = enhance_for_model(image) if enhance else image
-    device = next(model.parameters()).device
+    models = model if isinstance(model, (list, tuple)) else [model]
+    device = next(models[0].parameters()).device
     total = None
-    for s in scales:
+    for s, model in [(s, m) for m in models for s in scales]:
         sz = (int(round(size[0] * s / 16)) * 16, int(round(size[1] * s / 16)) * 16)
         boxed, _, (top, left, nh, nw) = letterbox(img, None, sz)
         x = to_tensor(boxed)[None].to(device)
@@ -335,16 +336,29 @@ def refine_edges(image, probs, radius=None, eps=1e-3):
     return np.stack([guided_filter(guide, p, radius, eps) for p in probs])
 
 
+def route_probs(probs_list, dupatta=4, min_share=0.03):
+    """Two of our models: [Pakistani-tuned, western-only]. If the Pakistani-tuned model sees
+    a real dupatta (at least `min_share` of the garment pixels), the photo is treated as an
+    eastern outfit and its answer is used; otherwise the western model's answer."""
+    pk, west = probs_list
+    pred = pk.argmax(0)
+    garments = max(int((pred > 0).sum()), 1)
+    return pk if (pred == dupatta).sum() / garments >= min_share else west
+
+
 @torch.no_grad()
 def segment(image, model, size=INPUT_SIZE, enhance=True, flip=True, scales=(1.0,),
-            refine=False):
+            refine=False, combine="average"):
     """Run the U-Net on a BGR image. Returns a uint8 index mask of the image size.
 
     Pass enhance=False if the image already went through bilateral + CLAHE
     (src.preprocess), so it is not filtered twice. flip/scales: test-time averaging (see
     predict_probs); refine: snap mask edges to the photo's edges (guided filter).
     """
-    probs = predict_probs(image, model, size, enhance, flip, scales)
+    if isinstance(model, (list, tuple)) and len(model) == 2 and combine == "route":
+        probs = route_probs([predict_probs(image, m, size, enhance, flip, scales) for m in model])
+    else:
+        probs = predict_probs(image, model, size, enhance, flip, scales)
     if refine:
         probs = refine_edges(image, probs)
     return probs.argmax(0).astype(np.uint8)
