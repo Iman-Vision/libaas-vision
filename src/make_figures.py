@@ -91,6 +91,8 @@ def fig_iou():
         present = [(c, n) for c, n in METHODS if c in atr]
         series = [n for _, n in present]
         panels = [("Western test photos (ATR)", [atr[c] for c, _ in present])]
+        if pk and all(c in pk for c, _ in present):
+            panels.append(("Pakistani test photos", [pk[c] for c, _ in present]))
     fig, axes = plt.subplots(1, len(panels), figsize=(7.2 * len(panels), 3.6), sharey=True)
     axes = np.atleast_1d(axes)
     for ax, (title, rs) in zip(axes, panels):
@@ -112,6 +114,15 @@ def fig_training():
     val = [num(r["val_miou"]) for r in rows]
     tr = [num(r["train_miou"]) for r in rows]
     fig, ax = plt.subplots(figsize=(6.5, 3.2))
+    if rows[0].get("val_miou_atr") not in (None, ""):
+        # one validation curve per group (western, Pakistani), plus their mean used for picking
+        ax.plot(ep, [num(r["val_miou_atr"]) for r in rows], color=SERIES[2], linewidth=1.5)
+        ax.plot(ep, [num(r["val_miou_pk"]) for r in rows], color=SERIES[2], linewidth=1.5,
+                linestyle="--")
+        ax.text(ep[-1] + 0.3, num(rows[-1]["val_miou_atr"]), "val western", va="center",
+                fontsize=8.5, color=TEXT2)
+        ax.text(ep[-1] + 0.3, num(rows[-1]["val_miou_pk"]), "val Pakistani", va="center",
+                fontsize=8.5, color=TEXT2)
     ax.plot(ep, val, color=SERIES[0], linewidth=2, label="validation")
     ax.plot(ep, tr, color=SERIES[1], linewidth=2, label="training")
     best = int(np.nanargmax(val))
