@@ -56,3 +56,4 @@ unet:                  # test-time settings for our U-Net (no retraining needed)
   zoom: true           # run on the person crop when the person is small in the frame
   zoom_below: 0.45     # "small" = person box under this share of the photo
   combine: average     # two U-Nets: average (measured best) or route
+  class_weights: [0.85, 0.85, 1.0, 1.0, 1.5, 1.0]   # bg, upper, lower, dress, dupatta, footwear; tuned on validation photos

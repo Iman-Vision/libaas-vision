@@ -86,7 +86,7 @@ def unet_with_zoom(pre, models):
     opts = models.cfg.get("unet", {})
     kw = dict(enhance=False, flip=opts.get("flip", True),
               scales=tuple(opts.get("scales", [1.0])), refine=opts.get("refine", False),
-              combine=opts.get("combine", "average"))
+              combine=opts.get("combine", "average"), class_weights=opts.get("class_weights"))
     full = pre["full"]
     h, w = full.shape[:2]
     x1, y1, x2, y2 = pre["box"]

@@ -348,7 +348,7 @@ def route_probs(probs_list, dupatta=4, min_share=0.03):
 
 @torch.no_grad()
 def segment(image, model, size=INPUT_SIZE, enhance=True, flip=True, scales=(1.0,),
-            refine=False, combine="average"):
+            refine=False, combine="average", class_weights=None):
     """Run the U-Net on a BGR image. Returns a uint8 index mask of the image size.
 
     Pass enhance=False if the image already went through bilateral + CLAHE
@@ -361,4 +361,6 @@ def segment(image, model, size=INPUT_SIZE, enhance=True, flip=True, scales=(1.0,
         probs = predict_probs(image, model, size, enhance, flip, scales)
     if refine:
         probs = refine_edges(image, probs)
+    if class_weights is not None:          # per-class weights tuned on validation photos
+        probs = probs * np.asarray(class_weights, np.float32)[:, None, None]
     return probs.argmax(0).astype(np.uint8)
