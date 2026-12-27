@@ -41,8 +41,8 @@ models:
   vlm: Qwen/Qwen3-VL-4B-Instruct
   sam_checkpoint: ${paths.weights}/sam_vit_b_01ec64.pth
   sam_type: vit_b
-  unet_weights: ${paths.weights}/unet_scratch.pt         # trained by us from scratch
-  unet_extra: ${paths.weights}/unet_atr_only.pt         # our western-only U-Net, averaged with the one above
+  unet_weights: ${paths.weights}/unet_v3.pt             # one U-Net trained by us from scratch (western + Pakistani)
+  unet_extra: null                                     # optional second U-Net to average with (v3 alone scored best)
   classifier_weights: ${paths.weights}/garment_cnn.pt    # trained by us from scratch
 
 attributes:
@@ -60,4 +60,4 @@ unet:                  # test-time settings for our U-Net (no retraining needed)
   zoom: true           # run on the person crop when the person is small in the frame
   zoom_below: 0.45     # "small" = person box under this share of the photo
   combine: average     # two U-Nets: average (measured best) or route
-  class_weights: [0.85, 0.85, 1.0, 1.0, 1.5, 1.0]   # bg, upper, lower, dress, dupatta, footwear; tuned on validation photos
+  class_weights: null   # or [bg, upper, lower, dress, dupatta, footwear] multipliers; v3 needs none
