@@ -241,6 +241,9 @@ def main():
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--minutes", type=float, default=None,
                         help="stop labelling after this many minutes (rerun to continue)")
+    parser.add_argument("--shard", default=None,
+                        help="K/N: label only every N-th photo starting at K (0-based), so N "
+                             "processes on N GPUs can share one folder without clashing")
     args = parser.parse_args()
 
     classes = cfg["classes"]
@@ -250,6 +253,10 @@ def main():
     paths = sorted(p for p in Path(args.images).iterdir() if p.suffix.lower() in IMAGE_EXTS)
     if args.limit:
         paths = paths[:args.limit]
+    suffix = ""
+    if args.shard:
+        k, n = (int(x) for x in args.shard.split("/"))
+        paths, suffix = paths[k::n], f"_shard{k}"
 
     boxer = GarmentBoxer(cfg["models"]["vlm"], device=args.device)
     segmenter = BoxSegmenter(cfg["models"]["sam_checkpoint"], cfg["models"]["sam_type"],
@@ -257,9 +264,11 @@ def main():
     coco = CocoWriter(classes)
     log = []
 
-    skipped_file = out_dir / "skipped.txt"
+    # every shard keeps its own skipped list; photos skipped by any of them stay skipped
+    skipped_file = out_dir / f"skipped{suffix}.txt"
     skipped = skipped_file.read_text(encoding="utf-8").split() if skipped_file.exists() else []
-    seen_skipped = set(skipped)
+    seen_skipped = {n for f in out_dir.glob("skipped*.txt")
+                    for n in f.read_text(encoding="utf-8").split()}
     deadline = time.time() + args.minutes * 60 if args.minutes else None
     for i, path in enumerate(paths, 1):
         mask_path = out_dir / "masks" / f"{path.stem}.png"
@@ -288,9 +297,9 @@ def main():
         log.append({"file": path.name, "answer": answer, "boxes": boxes})
         print(f"[{i}/{len(paths)}] {path.name}: {', '.join(g for g, _ in boxes) or 'no boxes'}")
 
-    coco.save(out_dir / "annotations_coco.json")
-    (out_dir / "vlm_answers.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
-    (out_dir / "skipped.txt").write_text("".join(s + "\n" for s in skipped), encoding="utf-8")
+    coco.save(out_dir / f"annotations_coco{suffix}.json")
+    (out_dir / f"vlm_answers{suffix}.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
+    skipped_file.write_text("".join(s + "\n" for s in skipped), encoding="utf-8")
     print(f"Saved {len(log)} pre-labels to {out_dir} ({len(skipped)} photos without an outfit)")
 
 

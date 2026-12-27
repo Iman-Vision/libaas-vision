@@ -105,6 +105,12 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
+    # two GPUs (e.g. Kaggle T4 x2): split each batch across both. The plain model is what
+    # gets saved, so checkpoints look the same either way.
+    runner = model
+    if device.type == "cuda" and torch.cuda.device_count() > 1:
+        runner = torch.nn.DataParallel(model)
+        print(f"Training on {torch.cuda.device_count()} GPUs")
 
     train_dl = DataLoader(train_ds, batch_size=batch, shuffle=True, num_workers=workers,
                           drop_last=len(train_ds) > batch)
@@ -135,8 +141,8 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
             print(f"Time budget reached; stopping after epoch {epoch - 1}. Rerun to continue.")
             break
         t0 = time.time()
-        tr_loss, tr_miou, _ = run_epoch(model, train_dl, loss_fn, device, optimizer, scaler)
-        per_set = {k: run_epoch(model, dl, loss_fn, device) for k, dl in val_dls.items()}
+        tr_loss, tr_miou, _ = run_epoch(runner, train_dl, loss_fn, device, optimizer, scaler)
+        per_set = {k: run_epoch(runner, dl, loss_fn, device) for k, dl in val_dls.items()}
         va_loss = float(np.mean([r[0] for r in per_set.values()]))
         va_miou = float(np.mean([r[1] for r in per_set.values()]))
         va_iou = np.mean([r[2] for r in per_set.values()], axis=0).tolist()
