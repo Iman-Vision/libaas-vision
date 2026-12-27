@@ -178,10 +178,12 @@ class GarmentBoxer:
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
-        dtype = torch.float16 if device == "cuda" else torch.float32  # T4 has no bf16
+        # half precision on any GPU ("cuda", "cuda:0", "cuda:1"...): 4B params = ~8 GB, fits a
+        # 15 GB T4; T4 has no bf16. Full float32 (~16 GB) only on a CPU.
+        dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
         self.processor = AutoProcessor.from_pretrained(model_name)
         self.model = AutoModelForImageTextToText.from_pretrained(
-            model_name, torch_dtype=dtype, device_map=device)
+            model_name, dtype=dtype, device_map=device)
         self.model.eval()
 
     def raw_answer(self, image_rgb, prompt=PROMPT, max_new_tokens=256):
