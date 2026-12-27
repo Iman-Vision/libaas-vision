@@ -9,6 +9,10 @@ classes:            # index = value in PNG index masks; see src/classes.py
   - dupatta         # 4  dupatta / scarf
   - footwear        # 5
 
+# Fold one class into another in training, testing and predictions, e.g. {dress: upper}
+# when the model was trained that way. Empty = all six classes.
+merge_classes: {}
+
 paths:
   drive_root: /content/drive/MyDrive/libaas-vision
   raw_images: ${paths.drive_root}/data/raw

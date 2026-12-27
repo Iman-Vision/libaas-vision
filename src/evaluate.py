@@ -71,7 +71,9 @@ def load_gt(mask_path, shape):
 def evaluate_segmentation(approach, names, image_dir, mask_dir, models, cfg, per_image=None):
     """Run one approach over the listed images. Returns (metrics, per-image rows)."""
     from src.pipeline import run_pipeline
+    from src.classes import merge_lut
     classes = cfg["classes"]
+    lut = merge_lut(cfg)
     n = len(classes)
     total = np.zeros((n, n), np.int64)
     rows = []
@@ -83,6 +85,8 @@ def evaluate_segmentation(approach, names, image_dir, mask_dir, models, cfg, per
             continue
         res = run_pipeline(img, approach, models=models, cfg=cfg, classify=False, image_id=name)
         gt = load_gt(mask_path, res["index"].shape)
+        if lut is not None:                     # merged classes: score them as one
+            gt = lut[gt]
         cm = confusion_matrix(res["index"], gt, n)
         total += cm
         m = seg_metrics(cm, classes)

@@ -133,3 +133,20 @@ def test_train_scores_each_validation_set(tmp_path):
                                   batch=2, base=8, device="cpu", workers=0)
     assert "val_miou_atr" in hist[0] and "val_miou_pk" in hist[0]
     assert abs(hist[0]["val_miou"] - (hist[0]["val_miou_atr"] + hist[0]["val_miou_pk"]) / 2) < 1e-9
+
+
+def test_merge_lut_folds_dress_into_upper():
+    import numpy as np
+    from src.classes import merge_lut
+    cfg = {"classes": ["background", "upper", "lower", "dress", "dupatta", "footwear"],
+           "merge_classes": {"dress": "upper"}}
+    lut = merge_lut(cfg)
+    assert lut[np.array([0, 1, 2, 3, 4, 5])].tolist() == [0, 1, 2, 1, 4, 5]
+    assert merge_lut({"classes": cfg["classes"]}) is None
+
+
+def test_absent_class_gets_zero_weight():
+    import numpy as np
+    from src.seg_unet import class_weights_from_counts
+    w = class_weights_from_counts(np.array([1000, 100, 100, 0, 10, 10]))
+    assert w[3] == 0 and abs(float(w[w > 0].mean()) - 1) < 1e-5

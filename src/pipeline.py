@@ -162,6 +162,10 @@ def run_pipeline(image, approach="A", models=None, cfg=None, classify=True, with
 
     pre["original"] = resized
     index = segment(pre, approach, models, classes)
+    from src.classes import merge_lut
+    lut = merge_lut(cfg)
+    if lut is not None:
+        index = lut[index]
     post = cfg.get("postprocess", {})
     index = postprocess.postprocess(index, classes, min_area=post.get("min_blob_area", 500),
                                     smooth_kernel=post.get("smooth_kernel", 5),

@@ -26,5 +26,22 @@ DEFAULT_DISPLAY = {"upper": "upper garment", "lower": "lower garment", "dress": 
                    "dupatta": "dupatta/scarf", "footwear": "footwear"}
 
 
+def merge_lut(cfg):
+    """Lookup table that relabels merged classes, or None.
+
+    `merge_classes: {dress: upper}` in the config folds one class into another everywhere:
+    training masks, test masks and predictions. Used when two classes are too often
+    confused to learn apart (the teacher mixes up kameez and frock)."""
+    import numpy as np
+    merges = (cfg or {}).get("merge_classes") or {}
+    if not merges:
+        return None
+    classes = cfg["classes"]
+    lut = np.arange(256, dtype=np.uint8)
+    for src, dst in merges.items():
+        lut[classes.index(src)] = classes.index(dst)
+    return lut
+
+
 def display_name(garment, style=None):
     return DISPLAY.get(style, DEFAULT_DISPLAY).get(garment, garment)

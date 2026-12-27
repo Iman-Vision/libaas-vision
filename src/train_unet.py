@@ -206,14 +206,19 @@ def main():
     args = parser.parse_args()
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
+    from src.classes import merge_lut
+    lut = merge_lut(cfg)
+    if lut is not None:
+        print("Merging classes:", cfg["merge_classes"])
     sources = {"both": ["outfits", "atr"]}.get(args.data, args.data.split(","))
     train_parts, val_parts = [], {}
     if "outfits" in sources:
         images = cfg["paths"]["raw_images"]
         masks = [cfg["paths"]["masks"]] + ([] if args.hand_only else [cfg["paths"]["teacher_masks"]])
         if (splits / "train.txt").exists():
-            train_parts.append(OutfitDataset(splits / "train.txt", images, masks, train=True))
-            val_parts["outfits"] = OutfitDataset(splits / "val.txt", images, masks)
+            train_parts.append(OutfitDataset(splits / "train.txt", images, masks, train=True,
+                                             lut=lut))
+            val_parts["outfits"] = OutfitDataset(splits / "val.txt", images, masks, lut=lut)
         elif sources == ["outfits"]:
             raise SystemExit("No data/splits/train.txt yet: run src.make_splits first")
         else:
@@ -223,10 +228,10 @@ def main():
             continue
         root = Path(cfg["paths"][name])
         ds = OutfitDataset(splits / name / "train.txt", root / "images", root / "masks",
-                           train=True, cache=False)
+                           train=True, cache=False, lut=lut)
         train_parts += [ds] * (args.pk_repeat if name == "pk" else 1)
         val_parts[name] = OutfitDataset(splits / name / "val.txt", root / "images",
-                                        root / "masks", cache=False)
+                                        root / "masks", cache=False, lut=lut)
     if not train_parts:
         raise SystemExit(f"No training data for --data {args.data}")
     train_ds = train_parts[0] if len(train_parts) == 1 else ConcatDataset(train_parts)

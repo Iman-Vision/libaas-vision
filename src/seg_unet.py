@@ -183,7 +183,8 @@ class OutfitDataset(Dataset):
     """
 
     def __init__(self, split_file, image_dir, mask_dir, train=False, size=INPUT_SIZE,
-                 cache=True):
+                 cache=True, lut=None):
+        self.lut = lut                  # relabels merged classes (see classes.merge_lut)
         names = Path(split_file).read_text(encoding="utf-8").split()
         self.image_dir = Path(image_dir)
         dirs = [mask_dir] if isinstance(mask_dir, (str, Path)) else list(mask_dir)
@@ -212,6 +213,8 @@ class OutfitDataset(Dataset):
             mask = cv2.imread(str(self.mask_paths[name]), cv2.IMREAD_GRAYSCALE)
             if img is None or mask is None:
                 raise FileNotFoundError(name)
+            if self.lut is not None:
+                mask = self.lut[mask]
             if mask.shape != img.shape[:2]:
                 mask = cv2.resize(mask, (img.shape[1], img.shape[0]),
                                   interpolation=cv2.INTER_NEAREST)
@@ -272,9 +275,15 @@ class SegLoss(nn.Module):
 
 
 def class_weights_from_counts(counts):
-    """Inverse square-root frequency, normalised to mean 1."""
+    """Inverse square-root frequency, normalised to mean 1 over the classes present.
+    A class with no pixels (e.g. merged away) gets weight 0 so it does not skew the rest."""
+    counts = np.asarray(counts)
     freq = counts / max(counts.sum(), 1)
     w = 1.0 / np.sqrt(np.maximum(freq, 1e-6))
+    present = counts > 0
+    if present.any() and not present.all():
+        w = np.where(present, w, 0.0)
+        return torch.tensor(w / w[present].mean(), dtype=torch.float32)
     return torch.tensor(w / w.mean(), dtype=torch.float32)
 
 
