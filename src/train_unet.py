@@ -34,7 +34,8 @@ from src.seg_unet import (CLASSES, OutfitDataset, SegLoss, UNet, class_pixel_cou
 
 
 def confusion(pred, target, n):
-    idx = target.view(-1) * n + pred.view(-1)
+    keep = target.view(-1) < n                  # skip IGNORE pixels
+    idx = target.view(-1)[keep] * n + pred.view(-1)[keep]
     return torch.bincount(idx, minlength=n * n).view(n, n)
 
 
@@ -91,7 +92,7 @@ def write_history(history, history_path):
 
 def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
           device=None, workers=2, history_path=None, seed=42, patience=40, resume=True,
-          hours=None, init=None):
+          hours=None, init=None, dice_weight=1.0, lovasz_weight=0.0):
     torch.manual_seed(seed)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model = UNet(n_classes=len(CLASSES), base=base).to(device)
@@ -101,7 +102,8 @@ def train(train_ds, val_ds, out_path, epochs=150, batch=8, lr=1e-3, base=32,
     print(f"U-Net: {count_parameters(model):,} parameters on {device}")
 
     weights = class_weights_from_counts(class_pixel_counts(train_ds)).to(device)
-    loss_fn = SegLoss(weights)
+    loss_fn = SegLoss(weights, dice_weight=dice_weight, lovasz_weight=lovasz_weight)
+    print(f"loss: CE + {dice_weight} x Dice + {lovasz_weight} x Lovasz")
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
@@ -203,6 +205,15 @@ def main():
                         help="ignore the saved training state and start from scratch")
     parser.add_argument("--hours", type=float, default=None,
                         help="stop cleanly before this many hours (rerun to continue)")
+    parser.add_argument("--dice", type=float, default=1.0, help="Dice loss weight")
+    parser.add_argument("--lovasz", type=float, default=0.0,
+                        help="Lovasz-softmax loss weight (optimises IoU directly)")
+    parser.add_argument("--edge-ignore", type=int, default=0,
+                        help="px band around class edges not learned, on teacher/pseudo masks")
+    parser.add_argument("--strong-aug", action="store_true",
+                        help="Noisy Student input noise (blur, grey, noise, cutout)")
+    parser.add_argument("--pseudo-repeat", type=int, default=1,
+                        help="times each pseudo-labelled photo is shown per epoch")
     args = parser.parse_args()
 
     splits = REPO_ROOT / cfg["paths"]["splits"]
@@ -227,11 +238,20 @@ def main():
         if name not in sources:
             continue
         root = Path(cfg["paths"][name])
+        teacher = name == "pk"              # machine-made masks: edges are unreliable
         ds = OutfitDataset(splits / name / "train.txt", root / "images", root / "masks",
-                           train=True, cache=False, lut=lut)
+                           train=True, cache=False, lut=lut, strong=args.strong_aug,
+                           edge_ignore=args.edge_ignore if teacher else 0)
         train_parts += [ds] * (args.pk_repeat if name == "pk" else 1)
         val_parts[name] = OutfitDataset(splits / name / "val.txt", root / "images",
                                         root / "masks", cache=False, lut=lut)
+    if "pseudo" in sources:              # photos labelled by our own model (Noisy Student)
+        root = Path(cfg["paths"]["pk_pseudo"])
+        listing = root / "list.txt"
+        ds = OutfitDataset(listing, root / "images", root / "masks", train=True, cache=False,
+                           lut=lut, strong=args.strong_aug, edge_ignore=args.edge_ignore)
+        print(f"pseudo-labelled photos: {len(ds)}")
+        train_parts += [ds] * args.pseudo_repeat
     if not train_parts:
         raise SystemExit(f"No training data for --data {args.data}")
     train_ds = train_parts[0] if len(train_parts) == 1 else ConcatDataset(train_parts)
@@ -246,7 +266,8 @@ def main():
     train(train_ds, val_ds, args.out, epochs=args.epochs, batch=args.batch, lr=args.lr,
           base=args.base, workers=args.workers,
           history_path=REPO_ROOT / "results" / "unet_history.csv",
-          resume=not args.fresh, hours=args.hours, init=args.init)
+          resume=not args.fresh, hours=args.hours, init=args.init,
+          dice_weight=args.dice, lovasz_weight=args.lovasz)
 
 
 if __name__ == "__main__":

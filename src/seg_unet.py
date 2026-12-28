@@ -117,6 +117,7 @@ def count_parameters(model):
 # Data
 # ---------------------------------------------------------------------------
 
+IGNORE = 255                      # mask value for "don't learn from this pixel"
 MEAN = np.array([0.5, 0.5, 0.5], np.float32)
 STD = np.array([0.25, 0.25, 0.25], np.float32)
 
@@ -149,7 +150,7 @@ def letterbox(image, mask, size=INPUT_SIZE):
     return img, mask, (top, left, nh, nw)
 
 
-def augment(image, mask, rng):
+def augment(image, mask, rng, strong=False):
     """Random flip, scale/shift/rotate, and colour jitter. Mask follows geometry only."""
     h, w = image.shape[:2]
     if rng.random() < 0.5:
@@ -171,7 +172,45 @@ def augment(image, mask, rng):
     hsv[..., 1] *= rng.uniform(0.75, 1.25)
     hsv[..., 2] *= rng.uniform(0.7, 1.3)
     image = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR)
+    if strong:
+        image = strong_noise(image, rng)
     return image, mask
+
+
+def strong_noise(image, rng):
+    """Extra input noise for the Noisy Student (Xie et al., 2020): the student must match
+    the teacher's answer on a harder version of the photo. Image only; the mask stays."""
+    h, w = image.shape[:2]
+    if rng.random() < 0.3:                                   # blur
+        k = int(rng.choice([3, 5]))
+        image = cv2.GaussianBlur(image, (k, k), 0)
+    if rng.random() < 0.15:                                  # grey photo
+        image = cv2.cvtColor(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+    if rng.random() < 0.3:                                   # sensor noise
+        noise = rng.normal(0, rng.uniform(4, 12), image.shape)
+        image = np.clip(image.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+    if rng.random() < 0.5:                                   # cutout: hide a patch
+        ch, cw = int(h * rng.uniform(0.1, 0.25)), int(w * rng.uniform(0.1, 0.25))
+        y, x = int(rng.integers(0, h - ch)), int(rng.integers(0, w - cw))
+        image = image.copy()
+        image[y:y + ch, x:x + cw] = 127
+    return image
+
+
+def ignore_edges(mask, width):
+    """Mark a band of `width` px around every class boundary as IGNORE.
+
+    Teacher (Qwen3-VL + SAM) masks are least reliable exactly at garment edges, so the
+    student is not taught those pixels (a standard noisy-label trick)."""
+    if width <= 0:
+        return mask
+    k = np.ones((2 * width + 1, 2 * width + 1), np.uint8)
+    valid = mask != IGNORE
+    m = np.where(valid, mask, 0).astype(np.uint8)
+    edge = cv2.dilate(m, k) != cv2.erode(m, k)
+    out = mask.copy()
+    out[edge & valid] = IGNORE
+    return out
 
 
 class OutfitDataset(Dataset):
@@ -183,8 +222,10 @@ class OutfitDataset(Dataset):
     """
 
     def __init__(self, split_file, image_dir, mask_dir, train=False, size=INPUT_SIZE,
-                 cache=True, lut=None):
+                 cache=True, lut=None, edge_ignore=0, strong=False):
         self.lut = lut                  # relabels merged classes (see classes.merge_lut)
+        self.edge_ignore = edge_ignore  # px band around class edges not learned (teacher masks)
+        self.strong = strong            # Noisy Student input noise
         names = Path(split_file).read_text(encoding="utf-8").split()
         self.image_dir = Path(image_dir)
         dirs = [mask_dir] if isinstance(mask_dir, (str, Path)) else list(mask_dir)
@@ -220,6 +261,7 @@ class OutfitDataset(Dataset):
                                   interpolation=cv2.INTER_NEAREST)
             img = enhance_for_model(img)
             img, mask, _ = letterbox(img, mask, self.size)
+            mask = ignore_edges(mask, self.edge_ignore)
             if not self.use_cache:
                 return img, mask
             self.cache[name] = (img, mask)
@@ -230,7 +272,7 @@ class OutfitDataset(Dataset):
         if self.train:
             # seed from torch so each DataLoader worker gets different augmentations
             rng = np.random.default_rng(int(torch.randint(0, 2**31 - 1, (1,))))
-            img, mask = augment(img, mask, rng)
+            img, mask = augment(img, mask, rng, strong=self.strong)
         return to_tensor(img), torch.from_numpy(np.ascontiguousarray(mask)).long()
 
 
@@ -254,7 +296,10 @@ def dice_loss(logits, target, n_classes=len(CLASSES), eps=1.0):
     """Soft Dice loss averaged over the garment classes (background excluded),
     which helps small classes such as dupatta and footwear."""
     probs = logits.softmax(dim=1)
-    onehot = F.one_hot(target, n_classes).permute(0, 3, 1, 2).float()
+    valid = (target != IGNORE).unsqueeze(1).float()
+    onehot = F.one_hot(target.clamp(max=n_classes - 1) * (target != IGNORE),
+                       n_classes).permute(0, 3, 1, 2).float() * valid
+    probs = probs * valid
     dims = (0, 2, 3)
     inter = (probs * onehot).sum(dims)
     union = probs.sum(dims) + onehot.sum(dims)
@@ -265,13 +310,52 @@ def dice_loss(logits, target, n_classes=len(CLASSES), eps=1.0):
 class SegLoss(nn.Module):
     """Weighted cross-entropy + Dice."""
 
-    def __init__(self, class_weights=None, dice_weight=1.0):
+    def __init__(self, class_weights=None, dice_weight=1.0, lovasz_weight=0.0):
         super().__init__()
-        self.ce = nn.CrossEntropyLoss(weight=class_weights)
+        self.ce = nn.CrossEntropyLoss(weight=class_weights, ignore_index=IGNORE)
         self.dice_weight = dice_weight
+        self.lovasz_weight = lovasz_weight
 
     def forward(self, logits, target):
-        return self.ce(logits, target) + self.dice_weight * dice_loss(logits, target)
+        loss = self.ce(logits, target)
+        if self.dice_weight:
+            loss = loss + self.dice_weight * dice_loss(logits, target)
+        if self.lovasz_weight:
+            loss = loss + self.lovasz_weight * lovasz_softmax(logits.softmax(1), target)
+        return loss
+
+
+def _lovasz_grad(gt_sorted):
+    """Gradient of the Lovász extension of the Jaccard loss (Berman et al., CVPR 2018)."""
+    gts = gt_sorted.sum()
+    inter = gts - gt_sorted.cumsum(0)
+    union = gts + (1 - gt_sorted).cumsum(0)
+    jac = 1.0 - inter / union
+    if len(gt_sorted) > 1:
+        jac[1:] = jac[1:] - jac[:-1]
+    return jac
+
+
+def lovasz_softmax(probs, target, ignore=IGNORE):
+    """Lovász-softmax loss: a smooth surrogate that optimises mean IoU directly, instead of
+    per-pixel accuracy, which especially helps thin classes (dupatta, footwear).
+    Averaged over the classes present in the batch."""
+    c = probs.shape[1]
+    probs = probs.permute(0, 2, 3, 1).reshape(-1, c)
+    target = target.reshape(-1)
+    keep = target != ignore
+    probs, target = probs[keep], target[keep]
+    if target.numel() == 0:
+        return probs.sum() * 0
+    losses = []
+    for k in range(c):
+        fg = (target == k).float()
+        if fg.sum() == 0:
+            continue
+        errors = (fg - probs[:, k]).abs()
+        errors_sorted, perm = torch.sort(errors, descending=True)
+        losses.append(torch.dot(errors_sorted, _lovasz_grad(fg[perm])))
+    return torch.stack(losses).mean() if losses else probs.sum() * 0
 
 
 def class_weights_from_counts(counts):

@@ -21,6 +21,7 @@ paths:
   teacher_masks: ${paths.drive_root}/data/prelabels/masks  # written by src.label_assist
   fashion_product_images: ${paths.drive_root}/data/fashion_product_images
   atr: ${paths.drive_root}/data/atr
+  pk_pseudo: ${paths.drive_root}/data/pk_pseudo      # photos labelled by our own U-Net (Noisy Student)
   pk: ${paths.drive_root}/data/pk                    # Pakistani brand photos, teacher-labelled                       # public, mostly western
   weights: ${paths.drive_root}/weights
   metadata: data/metadata.csv

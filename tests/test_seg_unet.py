@@ -150,3 +150,56 @@ def test_absent_class_gets_zero_weight():
     from src.seg_unet import class_weights_from_counts
     w = class_weights_from_counts(np.array([1000, 100, 100, 0, 10, 10]))
     assert w[3] == 0 and abs(float(w[w > 0].mean()) - 1) < 1e-5
+
+
+def test_lovasz_is_zero_for_perfect_and_positive_for_wrong():
+    import torch
+    from src.seg_unet import lovasz_softmax
+    target = torch.tensor([[[0, 1], [2, 255]]])
+    perfect = torch.nn.functional.one_hot(target.clamp(max=2), 3).permute(0, 3, 1, 2).float()
+    assert float(lovasz_softmax(perfect, target)) < 1e-6
+    wrong = perfect.roll(1, dims=1)
+    assert float(lovasz_softmax(wrong, target)) > 0.5
+
+
+def test_ignore_edges_marks_only_boundaries():
+    import numpy as np
+    from src.seg_unet import IGNORE, ignore_edges
+    m = np.zeros((20, 20), np.uint8)
+    m[5:15, 5:15] = 1
+    out = ignore_edges(m, 1)
+    assert out[10, 10] == 1 and out[0, 0] == 0 and out[5, 10] == IGNORE
+    assert (ignore_edges(m, 0) == m).all()
+
+
+def test_seg_loss_ignores_255_pixels():
+    import torch
+    from src.seg_unet import SegLoss
+    logits = torch.randn(1, 6, 4, 4, requires_grad=True)
+    target = torch.full((1, 4, 4), 255, dtype=torch.long)
+    target[0, 0, 0] = 1
+    loss = SegLoss(dice_weight=1.0, lovasz_weight=1.0)(logits, target)
+    loss.backward()
+    assert torch.isfinite(loss)
+
+
+def test_confusion_skips_ignore():
+    import torch
+    from src.train_unet import confusion
+    pred = torch.tensor([0, 1, 1])
+    target = torch.tensor([0, 1, 255])
+    cm = confusion(pred, target, 6)
+    assert int(cm.sum()) == 2
+
+
+def test_pseudo_mask_drops_unsure_pixels():
+    import numpy as np
+    from src.pseudo_label import keep_photo, pseudo_mask
+    probs = np.zeros((6, 2, 2), np.float32)
+    probs[0] = [[0.9, 0.2], [0.9, 0.9]]
+    probs[1] = [[0.1, 0.8], [0.1, 0.1]]
+    probs[2] = [[0.0, 0.0], [0.0, 0.0]]
+    probs[1, 1, 1] = 0.1
+    mask, stats = pseudo_mask(probs, 0.85)
+    assert mask[0, 0] == 0 and mask[0, 1] == 255
+    assert not keep_photo(stats, min_fg=0.05, min_fg_conf=0.85)
