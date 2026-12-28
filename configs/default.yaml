@@ -11,7 +11,8 @@ classes:            # index = value in PNG index masks; see src/classes.py
 
 # Fold one class into another in training, testing and predictions, e.g. {dress: upper}
 # when the model was trained that way. Empty = all six classes.
-merge_classes: {}
+merge_classes:      # v4 is trained with frock/dress folded into the upper garment
+  dress: upper
 
 paths:
   drive_root: /content/drive/MyDrive/libaas-vision
@@ -41,7 +42,7 @@ models:
   vlm: Qwen/Qwen3-VL-4B-Instruct
   sam_checkpoint: ${paths.weights}/sam_vit_b_01ec64.pth
   sam_type: vit_b
-  unet_weights: ${paths.weights}/unet_v3.pt             # one U-Net trained by us from scratch (western + Pakistani)
+  unet_weights: ${paths.weights}/unet_v4.pt             # one U-Net trained by us from scratch (western + Pakistani)
   unet_extra: null                                     # optional second U-Net to average with (v3 alone scored best)
   classifier_weights: ${paths.weights}/garment_cnn.pt    # trained by us from scratch
 
